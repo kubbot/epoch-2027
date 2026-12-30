@@ -1,0 +1,19 @@
+{
+  "name": "EPOCH 2027 · 跨年烟花剧场",
+  "short_name": "EPOCH 2027",
+  "description": "2026 → 2027 人类史诗跨年 3D 烟花剧场：六幕史诗、专属姓名与照片星环、AI 一句话编排、双人同屏共振合体烟花。",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "orientation": "portrait",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

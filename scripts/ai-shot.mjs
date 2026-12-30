@@ -1,0 +1,17 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required'] });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+const page = await ctx.newPage();
+const errs = [];
+page.on('pageerror', (e) => errs.push(e.message));
+await page.goto('http://127.0.0.1:5273/?q=high&auto=1&t=146.6', { waitUntil: 'load' });
+await page.waitForFunction(() => !!window.__ember, { timeout: 30000 });
+await page.waitForFunction(() => window.__ember.state().free, { timeout: 15000 });
+await page.waitForTimeout(900);
+await page.click('#ai-input');
+await page.fill('#ai-input', '金色柳雨，落得慢一点');
+await page.press('#ai-input', 'Enter');
+await page.waitForTimeout(1950);
+await page.screenshot({ path: '/Users/cubxxw/data/ember-2027/.shots/play_free_ai.png' });
+console.log('ai shot done', errs.join('|') || 'no errors');
+await browser.close();

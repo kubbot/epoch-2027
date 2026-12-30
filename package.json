@@ -1,0 +1,26 @@
+{
+  "name": "ember-2027",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5273",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 5274",
+    "test": "vitest run",
+    "shots": "node scripts/shots.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "lz-string": "^1.5.0",
+    "qrcode-generator": "^2.0.4"
+  },
+  "description": "EPOCH 2027 — 把 2026 点成星河的手机 9:16 跨年 3D 烟花剧场"
+}
