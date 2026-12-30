@@ -1,3 +1,6 @@
+import { YEAR_DUR, YEAR_INTRO, WEEK_DUR, YEAR_OUTRO, YEAR_OUTRO_START } from './year2026';
+export { YEAR_DUR, YEAR_INTRO, WEEK_DUR, YEAR_OUTRO, YEAR_OUTRO_START };
+
 export const T = {
   prologue: 0,
   act1: 10,
@@ -9,9 +12,15 @@ export const T = {
   silence: 129.4,
   finale: 130,
   detonate: 131.2,
-  free: 147.0,
-  total: 147.0,
+  free: 154.0,
+  total: 154.0,
 } as const;
+
+/** Legacy acts start at 10s (old prologue 0–10 is replaced by the 2026 week-by-week chapter in the full show). */
+export const LEGACY_ACT1_START = 10;
+export const TOTAL_DURATION = YEAR_DUR + (T.free - LEGACY_ACT1_START);
+export const legacyToGlobal = (t: number) => YEAR_DUR + (t - LEGACY_ACT1_START);
+export const globalToLegacy = (g: number) => LEGACY_ACT1_START + (g - YEAR_DUR);
 
 export interface ActDef {
   id: string;
@@ -30,7 +39,17 @@ export const ACTS: ActDef[] = [
   { id: 'act3', index: 3, num: '03', start: 58, end: 82, label: '日全食', en: 'TOTAL ECLIPSE' },
   { id: 'act4', index: 4, num: '04', start: 82, end: 104, label: '旅行者一号', en: 'ONE LIGHT-DAY' },
   { id: 'act5', index: 5, num: '05', start: 104, end: 130, label: 'AI × 数学', en: 'RIEMANN & FLUIDS' },
-  { id: 'finale', index: 6, num: '06', start: 130, end: 147, label: '2027', en: 'THE SINGULARITY' },
+  { id: 'finale', index: 6, num: '06', start: 130, end: 154, label: '2027', en: 'THE SINGULARITY' },
+];
+
+export interface ChapterDef { id: string; num: string; start: number; end: number; label: string; en: string; }
+/** Chapters shown in the HUD & used for progress across the whole experience. */
+export const CHAPTERS: ChapterDef[] = [
+  { id: 'year', num: '00', start: 0, end: YEAR_DUR, label: '2026 一周一周', en: '53 WEEKS OF 2026' },
+  ...ACTS.filter((a) => a.index >= 1).map((a) => ({
+    id: a.id, num: a.num, start: legacyToGlobal(a.start),
+    end: a.index === 6 ? TOTAL_DURATION : legacyToGlobal(a.end), label: a.label, en: a.en,
+  })),
 ];
 
 export interface CaptionCue {
@@ -45,7 +64,7 @@ export interface CaptionCue {
 }
 
 export const CAPTIONS: CaptionCue[] = [
-  { start: 1.1, end: 8.4, tag: '2026 · 最后一夜', title: '把这一年，\n点成星河', sub: '六幕人类史诗 · 一场只属于今夜的烟花', align: 'center' },
+  { start: 1.1, end: 8.4, tag: '2026 · 最后一夜', title: '把这一年，\n点成星河', sub: '五十三周 · 七幕 · 一场只属于今夜的烟花', align: 'center' },
   { start: 10.6, end: 15.1, tag: '04 / 2026 · ARTEMIS II', title: '人类再一次，飞向月球', sub: '四名宇航员 · 绕月十天 · 飞越六十九万公里', align: 'left' },
   { start: 15.5, end: 18.6, tag: '月背', title: '信号中断 41 分钟', sub: '月球挡住了地球，也挡住了所有回声', align: 'center', small: true },
   { start: 20.6, end: 24.4, tag: '月背之后', title: '当光重新回来', sub: '四十万公里外，地球只是很小的一片蓝', align: 'left', small: true },

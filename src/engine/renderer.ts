@@ -6,6 +6,7 @@ export type { FormationParams };
 import { RibbonSystem } from './ribbons';
 import { FluidSystem } from './fluid';
 import { PhotoRing } from './photos';
+import { YearDialRenderer, type DialDrawState } from './yearDial';
 import fsVert from './shaders/fs.vert.glsl?raw';
 import starsFrag from './shaders/stars.frag.glsl?raw';
 import trailFrag from './shaders/trail_decay.frag.glsl?raw';
@@ -20,6 +21,7 @@ import eclipseFrag from './shaders/eclipse.frag.glsl?raw';
 import beamFrag from './shaders/beam.frag.glsl?raw';
 import glowVert from './shaders/glow.vert.glsl?raw';
 import glowFrag from './shaders/glow.frag.glsl?raw';
+import skylineFrag from './shaders/skyline.frag.glsl?raw';
 
 export type Quality = 'high' | 'medium' | 'low';
 
@@ -63,11 +65,13 @@ export interface FrameState {
   post: PostState;
   glows: GlowItem[];
   photo: { alpha: number; glow: number } | null;
+  dial?: DialDrawState | null;
+  skyline?: number;
 }
 
 export function defaultPost(): PostState {
   return {
-    exposure: 0.93, bloomStrength: 0.58, reflect: 0.6, ripple: 0.68, grain: 0.018,
+    exposure: 0.92, bloomStrength: 0.5, reflect: 0.6, ripple: 0.68, grain: 0.018,
     vignette: 0.32, caWarp: 0.0035, saturation: 1.06, horizonGlow: 1.0, flash: 0,
     flashColor: [1, 0.92, 0.8], fogColor: [0.45, 0.55, 0.75],
   };
@@ -87,6 +91,8 @@ export function defaultFrame(): FrameState {
     post: defaultPost(),
     glows: [],
     photo: null,
+    dial: null,
+    skyline: 0,
   };
 }
 
@@ -98,13 +104,14 @@ export class Renderer {
   readonly ribbons: RibbonSystem;
   readonly fluid: FluidSystem;
   readonly photoRing: PhotoRing;
+  private dial: YearDialRenderer;
   private fsVao: WebGLVertexArrayObject;
   private cornerVao: WebGLVertexArrayObject;
   private cornerBuf: WebGLBuffer;
   private progStars: ShaderProgram; private progTrail: ShaderProgram; private progBright: ShaderProgram;
   private progBlur: ShaderProgram; private progDown: ShaderProgram; private progComp: ShaderProgram;
   private progBlit: ShaderProgram; private progMoon: ShaderProgram; private progEarth: ShaderProgram;
-  private progEclipse: ShaderProgram; private progBeam: ShaderProgram; private progGlow: ShaderProgram;
+  private progEclipse: ShaderProgram; private progBeam: ShaderProgram; private progGlow: ShaderProgram; private progSkyline: ShaderProgram;
   private world: RenderTarget | null = null;
   private trail: [RenderTarget, RenderTarget] | null = null;
   private trailIdx = 0;
@@ -153,12 +160,14 @@ export class Renderer {
     this.progEclipse = new ShaderProgram(gl, fsVert, eclipseFrag, 'eclipse');
     this.progBeam = new ShaderProgram(gl, fsVert, beamFrag, 'beam');
     this.progGlow = new ShaderProgram(gl, glowVert, glowFrag, 'glow');
+    this.progSkyline = new ShaderProgram(gl, fsVert, skylineFrag, 'skyline');
 
     this.sparks = new SparkSystem(gl, preset.sparkRows, this.fsVao);
     this.formation = new FormationRenderer(gl, preset.formationCount, this.fsVao);
     this.ribbons = new RibbonSystem(gl);
     this.fluid = new FluidSystem(gl, preset.fluid);
     this.photoRing = new PhotoRing(gl);
+    this.dial = new YearDialRenderer(gl, this.fsVao);
   }
 
   get dprCap() { return QUALITY_PRESETS[this.quality].dprCap; }
@@ -296,6 +305,26 @@ export class Renderer {
     this.progStars.v3('u_tint2', st.tint2[0], st.tint2[1], st.tint2[2]);
     this.fs();
 
+    // 2026 year dial (additive, sits behind fireworks and reflects in water)
+    if (frame.dial && frame.dial.alpha > 0.001) {
+      const uv = this.project(frame.dial.center[0], frame.dial.center[1]);
+      const halfH = Math.tan((cam.fov * Math.PI) / 360) * Math.hypot(cam.dist, cam.x);
+      this.dial.render(uv, frame.dial.rxWorld / (2 * halfH), frame.dial.ryWorld / (2 * halfH), aspect, frame.time, frame.dial);
+      gl.blendFunc(gl.ONE, gl.ONE);
+    }
+
+    // harbour skyline silhouette + window lights (premultiplied alpha; reflects in water)
+    if (frame.skyline && frame.skyline > 0.001) {
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      this.progSkyline.use();
+      this.progSkyline.f('u_horizon', this.horizonUv);
+      this.progSkyline.f('u_aspect', aspect);
+      this.progSkyline.f('u_time', frame.time);
+      this.progSkyline.f('u_intensity', frame.skyline);
+      this.fs();
+      gl.blendFunc(gl.ONE, gl.ONE);
+    }
+
     // bodies (premultiplied alpha blend)
     const b = frame.bodies;
     if (b.moon || b.earth || b.eclipse) {
@@ -409,8 +438,8 @@ export class Renderer {
     this.progBright.use();
     this.progBright.tex('u_tex', 0, this.world.tex);
     this.progBright.v2('u_texel', 1 / W, 1 / H);
-    this.progBright.f('u_threshold', 1.0);
-    this.progBright.f('u_knee', 0.32);
+    this.progBright.f('u_threshold', 1.15);
+    this.progBright.f('u_knee', 0.28);
     this.fs();
     // blur H (quarter)
     gl.bindFramebuffer(gl.FRAMEBUFFER, b1.fbo);

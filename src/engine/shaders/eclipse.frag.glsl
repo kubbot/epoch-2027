@@ -35,9 +35,9 @@ void main() {
     float falloff = pow(1.0 / (1.0 + rn * 1.85), 2.15);
     float soft = smoothstep(0.0, 0.02, rn + 0.015);
     float streamers = wisps * falloff * soft;
-    float ring = exp(-rn * 19.0) * 0.6;
+    float ring = exp(-rn * 19.0) * 0.74;
     float haze = exp(-rn * 1.35) * 0.055;
-    float corona = (streamers * 1.18 + ring + haze) * u_corona;
+    float corona = (streamers * 1.02 + ring + haze) * u_corona;
 
     // lens-like bright diamond bead
     float a0 = -0.58;

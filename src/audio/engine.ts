@@ -1,4 +1,5 @@
 import { T } from '../show/timeline';
+import { YEAR_DUR, YEAR_INTRO, WEEK_DUR, YEAR_OUTRO_START, YEAR_WEEKS, YEAR_WEEKS_COUNT } from '../show/year2026';
 
 export interface SfxOpts { size?: number; pan?: number; pitch?: number; }
 
@@ -20,6 +21,8 @@ export class AudioEngine {
   private freeTimer: number | null = null;
   private freeNextTime = 0;
   private showBase = 0;
+  private yearBase = 0;
+  private yearEndCtx = 0;
   private duckLevel = 1;
 
   get ready() { return !!this.ctx; }
@@ -423,6 +426,97 @@ export class AudioEngine {
   }
 
   // ================= score =================
+  /** Start the 2026 week-by-week chapter and queue the main show (from Act 1) to begin seamlessly when it ends. */
+  startYearScore(offset = 0) {
+    if (!this.ctx) return;
+    if (this.freeTimer) { clearInterval(this.freeTimer); this.freeTimer = null; }
+    for (const v of this.voices) { try { v.stop(); } catch { /* ignore */ } }
+    this.voices = [];
+    this.replaceBuses();
+    this.yearBase = this.ctx.currentTime + 0.16 - offset;
+    this.yearEndCtx = this.yearBase + YEAR_DUR;
+    this.scheduleYearScore(this.yearBase, offset);
+    // legacy Act 1 starts at t=10 exactly at yearEndCtx
+    this.scheduleScore(this.yearEndCtx - 10, 10);
+  }
+
+  private scheduleYearScore(base: number, off: number) {
+    const at = (t: number) => base + t;
+    const on = (t: number) => t >= off - 0.06;
+    const beat = WEEK_DUR / 2; // 0.64s -> one week = 2 beats
+    const chords: number[][] = [[50, 57, 62, 66, 69], [47, 54, 59, 62, 66], [43, 50, 55, 59, 62], [45, 52, 57, 61, 64]];
+    const roots = [38, 35, 43, 33];
+    const scale = [74, 76, 78, 81, 83, 86, 88, 83, 81, 86, 90];
+    const outroT = YEAR_OUTRO_START;
+
+    // intro swell
+    if (on(0.1)) {
+      this.mkSub(at(0.1), YEAR_INTRO + 0.4, M(38), 0.17, 1.4, 1.2);
+      this.mkPad(at(0.25), YEAR_INTRO - 0.5, [50, 57, 62, 66, 69].map(M), 0.13, { cutoff: 900, attack: 1.6, release: 1.6 });
+      this.mkBell(at(0.9), M(86), 0.07, 2.4, -0.3);
+      this.mkBell(at(2.0), M(81), 0.055, 2.2, 0.3);
+    }
+    if (on(0.3)) this.mkSweep(at(0.3), YEAR_INTRO - 0.5, 0.06, 220, 1600, 1.0);
+
+    // month chords + sub
+    for (let m = 0; m < 12; m++) {
+      const first = YEAR_WEEKS.findIndex((w) => w.month === m + 1);
+      const count = YEAR_WEEKS.filter((w) => w.month === m + 1).length;
+      if (first < 0) continue;
+      const tM = YEAR_INTRO + first * WEEK_DUR;
+      const dur = count * WEEK_DUR;
+      const ch = chords[m % 4];
+      if (on(tM)) {
+        this.mkPad(at(tM), dur - 0.1, ch.map(M), 0.1 + m * 0.004, { cutoff: 950 + m * 70, attack: 0.5, release: 1.4, detune: 7 });
+        this.mkSub(at(tM), dur - 0.3, M(roots[m % 4]), 0.15, 0.2, 0.7);
+        this.mkBell(at(tM), M(ch[ch.length - 1] + 12), 0.065, 2.0, (m % 2 ? 0.4 : -0.4));
+        this.mkTaiko(at(tM), 0.26);
+      }
+    }
+
+    // weekly pulse: bell + soft kick + plucks; energy rises in thirds
+    for (let i = 0; i < YEAR_WEEKS_COUNT; i++) {
+      const w = YEAR_WEEKS[i];
+      const tW = Math.max(0, YEAR_INTRO + i * WEEK_DUR);
+      if (!on(tW)) continue;
+      const n = scale[(i * 2) % scale.length] + (i >= 36 ? 12 : 0);
+      const pan = (i % 2 ? 0.32 : -0.32);
+      this.mkBell(at(tW), M(n + 12), w.major ? 0.06 : 0.036, 1.3, pan);
+      this.mkPluck(at(tW), M(n - 12), 0.05 + (i > 34 ? 0.015 : 0), 0.34, -pan, 1.15);
+      if (i >= 3) this.mkKick(at(tW), 0.14 + Math.min(0.12, i * 0.0022));
+      if (i >= 18) {
+        // 8th-note arpeggio for half a week until the next week
+        const tones = chords[w.month % 4 === 0 ? 3 : (w.month - 1) % 4].map((x) => x + 12);
+        for (let k = 0; k < 4; k++) {
+          const tt = tW + k * (WEEK_DUR / 4);
+          if (tt >= outroT - 0.1) break;
+          this.mkPluck(at(tt), M(tones[(k + i) % tones.length]), 0.038 + (i > 34 ? 0.012 : 0), 0.26, k % 2 ? 0.3 : -0.3, 1.2);
+        }
+      }
+      if (i >= 24) {
+        for (let k = 0; k < 8; k++) {
+          const tt = tW + k * (WEEK_DUR / 8);
+          if (tt >= outroT - 0.1) break;
+          this.mkHat(at(tt), k % 2 === 0 ? 0.022 : 0.036, k === 7, k % 2 ? 0.22 : -0.22);
+        }
+      }
+      if (i >= 36) {
+        if (w.monthStart || i % 3 === 0) this.mkClap(at(tW + beat), 0.11, 0.2);
+        this.mkBass(at(tW + 0.02), M(roots[(w.month - 1) % 4]), 0.34, 0.15 + Math.min(0.08, (i - 36) * 0.004), 300);
+      }
+    }
+
+    // outro: full D major lift into Act 1
+    if (on(outroT - 2.8)) this.mkSweep(at(outroT - 2.8), 2.8, 0.1, 260, 3200, 1.0);
+    if (on(outroT)) {
+      this.mkTaiko(at(outroT), 0.5);
+      this.mkSub(at(outroT), 2.2, M(38), 0.24, 0.05, 1.8);
+      this.mkPad(at(outroT), YEAR_DUR - outroT - 1.0, [50, 57, 62, 66, 69, 74].map(M), 0.15, { cutoff: 1900, attack: 0.35, release: 1.3, detune: 8 });
+      [86, 90, 93, 98, 93, 90].forEach((n, k) => this.mkBell(at(outroT + 0.25 + k * 0.42), M(n), 0.065, 1.6, k % 2 ? 0.4 : -0.4));
+    }
+    // gentle handoff: fade generated year voices are left to ring; main pad begins at yearEndCtx
+  }
+
   startScore(offset = 0) {
     if (!this.ctx) return;
     if (this.freeTimer) { clearInterval(this.freeTimer); this.freeTimer = null; }
@@ -617,7 +711,7 @@ export class AudioEngine {
     if (on(130.72)) this.mkHeartbeat(at(130.72), 0.34);
 
     // ---------- FINALE 131.2–147 ----------
-    if (off < 149.0) {
+    if (off < 154.6) {
       const f0 = 131.2, beat = 0.5, bar = 2.0;
       // detonation impact
       if (on(f0)) {
@@ -672,12 +766,25 @@ export class AudioEngine {
       }
       // high shimmer arps once 2027 appears
       const hi = [86, 90, 93, 98, 93, 90];
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 64; i++) {
         const t = 137.4 + i * 0.25;
-        if (t > 146.4) break;
-        if (on(t)) bell(t, hi[i % hi.length], 0.028, 1.4, i % 2 ? 0.5 : -0.5);
+        if (t > 153.2) break;
+        if (on(t)) bell(t, hi[i % hi.length], 0.028 + (t > 149.8 ? 0.012 : 0), 1.4, i % 2 ? 0.5 : -0.5);
       }
       pad(145.4, 6.0, [50, 57, 62, 66, 69, 74], 0.13, { cutoff: 1500, attack: 1.4, release: 4.0, detune: 9 });
+      // ---- Victoria Harbour finale: impacts, brass hits and final chord (146.9–154) ----
+      for (const [t, g] of [[146.98, 0.26], [147.22, 0.28], [147.78, 0.4], [148.2, 0.42], [149.0, 0.52], [150.08, 0.58], [151.12, 0.42], [151.46, 0.56], [152.25, 0.86], [153.58, 0.34]] as [number, number][]) {
+        if (on(t)) { this.mkTaiko(at(t), g); this.mkKick(at(t), g * 0.9); }
+      }
+      if (on(149.0)) this.mkSweep(at(149.0), 1.6, 0.08, 2400, 600, 0.8);
+      if (on(150.08)) this.mkSweep(at(150.08), 2.0, 0.09, 2600, 500, 0.8);
+      if (on(152.25)) this.mkSweep(at(152.25), 2.5, 0.11, 3200, 240, 0.75);
+      pad(150.08, 3.3, [50, 57, 62, 66, 69, 74, 78], 0.16, { cutoff: 2100, attack: 0.35, release: 1.5, detune: 9 });
+      sub(150.08, 3.2, 38, 0.22, 0.1, 1.0);
+      const fanfare: [number, number[]][] = [[147.78, [86, 90, 93]], [149.0, [93, 98, 102]], [150.08, [90, 93, 98]], [151.46, [93, 98, 102]], [152.25, [98, 102, 105]], [153.6, [86, 90, 93]]];
+      for (const [t, ns] of fanfare) {
+        ns.forEach((n, k) => bell(t + k * 0.045, n, 0.055, 2.4, k % 2 ? 0.4 : -0.4));
+      }
     }
   }
 

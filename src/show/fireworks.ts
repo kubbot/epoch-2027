@@ -77,10 +77,15 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
   const putBase = (s: SparkSeed, px: number, py: number, pz: number, vx: number, vy: number, vz: number, col: [number, number, number]) => {
     s.x = px; s.y = py; s.z = pz;
     s.vx = vx; s.vy = vy; s.vz = vz;
-    s.life = liveLife * (0.86 + 0.26 * rand());
+    const lt = rand();
+    let lifeMul = 1.0;
+    let sizeMul = 1.0;
+    if (lt < 0.1) { lifeMul = 0.62; sizeMul = 1.14; }
+    else if (lt < 0.34) { lifeMul = 1.3; sizeMul = 0.82; }
+    s.life = liveLife * lifeMul * (0.8 + 0.38 * rand());
     s.cool = 1;
     const big = rand() < glitter;
-    s.size = size0 * (big ? 1.55 : 0.9 + 0.25 * rand());
+    s.size = size0 * sizeMul * (big ? 1.55 : 0.9 + 0.25 * rand());
     s.seed = rand();
     s.r = col[0]; s.g = col[1]; s.b = col[2];
     s.turb = turb * (0.55 + 0.9 * rand());
@@ -98,11 +103,14 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
     const flatMul = def.flat ?? 1.0;
     env.sparks.spawn(n + (chrys ? Math.floor(140 * cs) : 0), (i, s) => {
       const u = rand() * 2 - 1, th = rand() * Math.PI * 2, sq = Math.sqrt(Math.max(0, 1 - u * u));
-      const dx = sq * Math.cos(th), dy = u, dz = sq * Math.sin(th) * flatMul;
-      const speed = localV * (0.84 + 0.26 * rand());
-      const r0 = hollow + 0.05 + 0.1 * rand();
+      let dx = sq * Math.cos(th), dy = u, dz = sq * Math.sin(th) * flatMul;
+      const dl0 = Math.hypot(dx, dy, dz) || 1; dx /= dl0; dy /= dl0; dz /= dl0;
+      const slow = i % 29 === 0;
+      const speed = localV * (slow ? 0.3 : 0.76 + 0.4 * rand());
+      const r0 = hollow + (slow ? 0.02 : 0.05 + 0.1 * rand());
       putBase(s, ox + dx * r0, oy + dy * r0, oz + dz * r0 * 0.6, dx * speed, dy * speed, dz * speed, pick(colors, rand));
-      s.life = localLife * (0.86 + 0.28 * rand());
+      if (slow) { s.life *= 1.45; s.size *= 0.82; s.drag *= 1.15; }
+      s.life *= (localLife / baseLife) * (0.94 + 0.12 * rand());
       s.drag = localDrag * (0.92 + 0.16 * rand());
       if (chrys) { s.stretch = stretch * 1.15; s.turb = turb * 0.85 * (0.6 + 0.8 * rand()); }
     });
@@ -113,11 +121,11 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
       const u = rand() * 1.85 - 0.8, th = rand() * Math.PI * 2, sq = Math.sqrt(Math.max(0, 1 - Math.min(1, u * u) * 0.75));
       const dx = sq * Math.cos(th), dy = Math.max(-0.5, u), dz = sq * Math.sin(th) * 0.85;
       const dl = Math.hypot(dx, dy, dz) || 1;
-      const speed = localV * (0.82 + 0.3 * rand());
+      const speed = localV * (0.76 + 0.4 * rand());
       const col = pick(colors, rand);
       const r0 = hollow + 0.05 + 0.06 * rand();
       putBase(s, ox + (dx / dl) * r0, oy + (dy / dl) * r0, oz + (dz / dl) * r0 * 0.5, (dx / dl) * speed, (dy / dl) * speed, (dz / dl) * speed, col);
-      s.life = baseLife * (0.9 + 0.3 * rand());
+      s.life *= 0.95 + 0.18 * rand();
       s.drag = drag * (0.92 + 0.14 * rand());
       s.grav = gravity * (0.9 + 0.2 * rand());
       s.stretch = Math.max(stretch, 0.12) * (0.8 + 0.4 * rand());
@@ -139,7 +147,7 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
       const dx = U[0] * ca + V[0] * sa, dy = U[1] * ca + V[1] * sa, dz = U[2] * ca + V[2] * sa;
       const r0 = hollow + rand() * 0.03;
       putBase(s, ox + dx * r0, oy + dy * r0, oz + dz * r0, dx * ringV * jitter, dy * ringV * jitter, dz * ringV * jitter, pick(colors, rand));
-      s.life = baseLife * (0.95 + 0.18 * rand());
+      s.life *= 0.96 + 0.1 * rand();
       s.drag = drag * (0.95 + 0.1 * rand());
       s.turb = turb * 0.45;
       s.stretch = stretch * 0.9;
@@ -154,7 +162,7 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
       const dx = sq * Math.cos(a) * 0.9, dy = u, dz = sq * Math.sin(a);
       const speed = localV * (0.72 + 0.32 * rand());
       putBase(s, ox, oy, oz, dx * speed, dy * speed, dz * speed, pick(colors, rand));
-      s.life = baseLife * 1.15 * (0.9 + 0.2 * rand());
+      s.life *= 1.02 + 0.14 * rand();
       s.size = size0 * 2.0;
       s.stretch = Math.max(0.07, stretch) * 1.2;
       s.turb = turb * 0.5;
@@ -295,7 +303,7 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
         putBase(s, ox, oy, oz, dx * speed, dy * speed, dz * speed, pick(colors, rand));
         s.turb = turb * 0.5;
       }
-      s.life = baseLife * (0.9 + 0.2 * rand());
+      s.life *= 0.92 + 0.16 * rand();
     });
   } else if (kind === 'doubleHelix') {
     const count = Math.max(140, Math.floor((def.count ?? 380) * cs));
@@ -328,6 +336,23 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
       putBase(s, ox, oy, oz, dx * speed, dy * speed, dz * speed, pick(colors, rand));
       s.life = baseLife * (0.9 + 0.22 * rand());
       s.turb = turb * 0.4;
+    });
+  }
+
+  // faint lingering smoke motes & slow embers (only for the big shell families)
+  if (kind === 'peony' || kind === 'chrysanthemum' || kind === 'willow') {
+    const sc = Math.min(1.35, def.scale ?? 1);
+    const smokeN = Math.max(4, Math.floor(8 * cs * sc));
+    env.sparks.spawn(smokeN, (_i, s) => {
+      const a = rand() * Math.PI * 2;
+      const r = hollow > 0.05 ? hollow + rand() * 0.12 : rand() * 0.32 * R;
+      s.x = ox + Math.cos(a) * r; s.y = oy + Math.sin(a) * r * (hollow > 0.05 ? 0.92 : 0.75); s.z = (rand() - 0.5) * 0.3;
+      s.vx = Math.cos(a) * 0.05; s.vy = 0.045 + rand() * 0.055; s.vz = 0;
+      s.life = 2.6 + rand() * 1.6; s.cool = 1;
+      s.size = (0.06 + 0.035 * rand()) * (0.75 + 0.35 * sc);
+      s.seed = rand();
+      s.r = 0.16; s.g = 0.135; s.b = 0.11;
+      s.turb = 1.4; s.drag = 2.4; s.grav = 0.03; s.buoy = 0.035; s.stretch = 0;
     });
   }
 }

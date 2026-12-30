@@ -12,12 +12,19 @@ const hook = (p, tag) => {
 // ---------- Flow A: free mode interactions ----------
 const page = await ctx.newPage();
 hook(page, 'A');
-await page.goto('http://127.0.0.1:5273/?q=high&auto=1&t=146.6', { waitUntil: 'load', timeout: 60000 });
+await page.goto('http://127.0.0.1:5273/?q=high&auto=1&t=212.74', { waitUntil: 'load', timeout: 60000 });
 await page.waitForFunction(() => !!window.__ember, { timeout: 30000 });
 await page.waitForFunction(() => window.__ember.state().free, { timeout: 15000 });
 await page.waitForTimeout(1400);
 console.log('A free state', JSON.stringify(await page.evaluate(() => window.__ember.state())));
 await page.screenshot({ path: out + '/play_free_base.png' });
+// 2026 week list sheet
+await page.click('#btn-year-list');
+await page.waitForTimeout(600);
+console.log('year rows:', await page.evaluate(() => document.querySelectorAll('#year-list .yrow').length));
+await page.screenshot({ path: out + '/year_sheet.png' });
+await page.click('#year-sheet .icon-btn[data-year-close]');
+await page.waitForTimeout(350);
 
 // tap to fire
 await page.mouse.move(210, 400);
@@ -54,8 +61,8 @@ const p1 = await ctx.newPage(); const p2 = await ctx.newPage();
 hook(p1, 'B1'); hook(p2, 'B2');
 await p1.goto(link, { waitUntil: 'load' }); await p1.waitForFunction(() => !!window.__ember, { timeout: 30000 });
 await p2.goto(link, { waitUntil: 'load' }); await p2.waitForFunction(() => !!window.__ember, { timeout: 30000 });
-await p1.evaluate(() => window.__ember.start(146.6));
-await p2.evaluate(() => window.__ember.start(146.6));
+await p1.evaluate(() => window.__ember.start(212.74));
+await p2.evaluate(() => window.__ember.start(212.74));
 await p1.waitForFunction(() => window.__ember.state().free, { timeout: 15000 });
 await p2.waitForFunction(() => window.__ember.state().free, { timeout: 15000 });
 await p1.waitForTimeout(2500);

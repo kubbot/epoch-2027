@@ -28,7 +28,7 @@ console.log('caches:', JSON.stringify(cached));
 await page.click('#btn-start');
 await page.waitForTimeout(2500);
 console.log('live:', JSON.stringify(await page.evaluate(() => window.__ember.state())));
-await page.evaluate(() => window.__ember.seek(141.2));
+await page.evaluate(() => window.__ember.seek(window.__ember.director.totalDuration - 144 + 141.2 - 10));
 await page.waitForTimeout(500);
 await page.screenshot({ path: '/Users/cubxxw/data/ember-2027/.shots/prod_finale.png' });
 // offline test

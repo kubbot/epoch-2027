@@ -34,12 +34,12 @@ vec3 directAt(vec2 uv) {
   w.r = texture(u_world, uv + off).r;
   w.g = texture(u_world, uv).g;
   w.b = texture(u_world, uv - off).b;
-  vec3 b = texture(u_bloom, uv).rgb + texture(u_bloom2, uv).rgb * 0.56;
+  vec3 b = texture(u_bloom, uv).rgb + texture(u_bloom2, uv).rgb * 0.4;
   return w + b * u_bloomStrength;
 }
 vec3 mirrorAt(vec2 uv) {
   vec3 w = texture(u_world, uv).rgb;
-  vec3 b = texture(u_bloom, uv).rgb + texture(u_bloom2, uv).rgb * 0.56;
+  vec3 b = texture(u_bloom, uv).rgb + texture(u_bloom2, uv).rgb * 0.4;
   return w + b * u_bloomStrength;
 }
 

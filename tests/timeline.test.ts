@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { ACTS, CAPTIONS, T, actIndexAt } from '../src/show/timeline';
+import { ACTS, CAPTIONS, CHAPTERS, T, TOTAL_DURATION, actIndexAt, legacyToGlobal, globalToLegacy } from '../src/show/timeline';
+import { YEAR_DUR } from '../src/show/year2026';
 import { SHAPE_NAMES, SHAPE_INDEX, SHAPE_LAYERS } from '../src/show/shapes';
 
 describe('show timeline', () => {
@@ -10,6 +11,7 @@ describe('show timeline', () => {
       if (i > 0) expect(ACTS[i].start).toBe(ACTS[i - 1].end);
     }
     expect(ACTS[ACTS.length - 1].end).toBe(T.free);
+    expect(T.free).toBe(154);
   });
 
   it('maps times to acts correctly', () => {
@@ -18,6 +20,26 @@ describe('show timeline', () => {
     expect(actIndexAt(10)).toBe(1);
     expect(actIndexAt(130)).toBe(6);
     expect(actIndexAt(160)).toBe(6);
+  });
+
+  it('maps legacy and global clocks', () => {
+    expect(YEAR_DUR).toBeGreaterThan(70);
+    expect(TOTAL_DURATION).toBeCloseTo(YEAR_DUR + (T.free - 10), 6);
+    expect(legacyToGlobal(10)).toBeCloseTo(YEAR_DUR, 6);
+    expect(globalToLegacy(YEAR_DUR + 3)).toBe(13);
+    expect(legacyToGlobal(T.finale)).toBeCloseTo(YEAR_DUR + 120, 6);
+  });
+
+  it('exposes 7 HUD chapters covering the whole experience', () => {
+    expect(CHAPTERS[0].id).toBe('year');
+    expect(CHAPTERS).toHaveLength(7);
+    expect(CHAPTERS[0].start).toBe(0);
+    expect(CHAPTERS[0].end).toBeCloseTo(YEAR_DUR, 6);
+    for (let i = 1; i < CHAPTERS.length; i++) {
+      expect(CHAPTERS[i].start).toBeCloseTo(CHAPTERS[i - 1].end, 4);
+    }
+    expect(CHAPTERS[CHAPTERS.length - 1].end).toBeCloseTo(TOTAL_DURATION, 6);
+    expect(TOTAL_DURATION).toBeGreaterThan(200);
   });
 
   it('orders key story beats', () => {

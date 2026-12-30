@@ -4,12 +4,15 @@ import {
 } from '../engine/renderer';
 import { defaultForces, type SparkForces } from '../engine/sparks';
 import type { RibbonHandle, RibbonStyle } from '../engine/ribbons';
-import { ACTS, T, actIndexAt } from './timeline';
+import { ACTS, T, actIndexAt, LEGACY_ACT1_START, TOTAL_DURATION, globalToLegacy } from './timeline';
+import {
+  YEAR_DUR, YEAR_INTRO, WEEK_DUR, YEAR_OUTRO_START, YEAR_WEEKS, YEAR_WEEKS_COUNT, YEAR_WEEK_START, YEAR_CATS,
+} from './year2026';
 import { fireBurst, type FXEnv, type ShellDef, type SfxName } from './fireworks';
 import { SHAPE_INDEX, SHAPE_COUNT, textToWorld, SINGULARITY, VORTEX_CENTER, ECLIPSE, buildShapeLayers } from './shapes';
 import type { AudioEngine } from '../audio/engine';
 import {
-  hexToLinear, clamp, lerp, smoothstep, smootherstep, easeOutCubic, easeInOutSine, easeOutQuint, mulberry32, hashString,
+  hexToLinear, mixHex, clamp, lerp, smoothstep, smootherstep, easeOutCubic, easeInOutSine, easeOutQuint, mulberry32, hashString,
 } from '../engine/math';
 
 export interface GiftData {
@@ -34,9 +37,10 @@ interface LiveFlash { t0: number; amount: number; color: [number, number, number
 interface PressState { x0: number; y0: number; t0: number; lx: number; ly: number; moved: number; charging: boolean; charge: number; fluidAcc: number; sparkAcc: number; }
 
 const SERIF_CN = '"Songti SC", STSong, "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", serif';
+const DIAL_CX = 0, DIAL_CY = 3.62, DIAL_RX = 1.42, DIAL_RY = 1.012;
 
 const COL = {
-  gold: ['#FFD9A0', '#FFB65C'], goldW: ['#FFE6C2', '#FFF3E0'], white: ['#FFF5E6', '#FFE2B8'],
+  gold: ['#FFD9A0', '#FFB65C'], goldW: ['#FFDCA8', '#FFEBCB'], white: ['#FFF0DC', '#FFDCAE'],
   pearl: ['#E9F2FF', '#FFFFFF'], ice: ['#BFE4FF', '#EAF7FF', '#8FC8FF'], silver: ['#DCE8F5', '#FFE6C4'],
   champagne: ['#FFE9C6', '#FFF4E2'], emerald: ['#8BE9BE', '#FFD36B'], azure: ['#8AD2FF', '#D8F0FF'],
   coral: ['#FF9A7C', '#FFD36B'], violet: ['#C7AEFF', '#FFD9A0'],
@@ -54,6 +58,11 @@ export class Director {
   time = 0;
   started = false;
   playing = false;
+  /** 'year' = 2026 week-by-week chapter, 'main' = legacy six acts + finale (clock starts at 10). */
+  phase: 'year' | 'main' = 'main';
+  private yearCues: Cue[] = [];
+  private yearCueCursor = 0;
+  private dialColors: Float32Array;
   private paused = false;
   private fastForward = false;
   private actIdx = 0;
@@ -103,6 +112,190 @@ export class Director {
     };
     this.buildCues();
     this.cues.sort((a, b) => a.t - b.t);
+    this.buildYearCues();
+    this.dialColors = new Float32Array(YEAR_WEEKS_COUNT * 3);
+    YEAR_WEEKS.forEach((w, i) => {
+      const c = hexToLinear(YEAR_CATS[w.category].colors[0]);
+      this.dialColors[i * 3] = c[0] * 0.52 + 0.48; this.dialColors[i * 3 + 1] = c[1] * 0.52 + 0.34; this.dialColors[i * 3 + 2] = c[2] * 0.52 + 0.18;
+    });
+  }
+
+  // ================= 2026 week-by-week chapter =================
+  globalTime(): number { return this.phase === 'year' ? this.time : (this.started ? YEAR_DUR + (this.time - LEGACY_ACT1_START) : 0); }
+  get totalDuration(): number { return TOTAL_DURATION; }
+  private dialNode(i: number): [number, number] {
+    const ang = -Math.PI / 2 + (i / YEAR_WEEKS_COUNT) * Math.PI * 2;
+    return [DIAL_CX + Math.cos(ang) * DIAL_RX, DIAL_CY + Math.sin(ang) * DIAL_RY];
+  }
+
+  private buildYearCues() {
+    const OUT: Cue[] = [];
+    const push = (t: number, fn: () => void) => OUT.push({ t, fn });
+    for (let i = 0; i < YEAR_WEEKS_COUNT; i++) {
+      const w = YEAR_WEEKS[i];
+      const tW = YEAR_WEEK_START(i);
+      const node = this.dialNode(i);
+      const cat = YEAR_CATS[w.category];
+      const colors = w.major ? [cat.colors[0], cat.colors[1], '#FFFFFF'] : [cat.colors[0], cat.colors[1]];
+      const edgeShrink = i === 13 ? 0.58 : (Math.abs(node[0]) > 0.85 ? 0.72 : 1);
+      const def: ShellDef = {
+        kind: w.shell, colors, count: Math.round((w.major ? 380 : 260) * (edgeShrink < 1 ? (i === 13 ? 0.62 : 0.78) : 1)), scale: w.scale * edgeShrink,
+        life: w.shell === 'willow' ? 3.1 : 2.25, drag: w.shell === 'willow' ? 1.95 : 1.55,
+        gravity: w.shell === 'willow' ? 1.1 : 1.0, turbulence: 0.3, stretch: w.shell === 'willow' ? 0.16 : 0.14,
+        glitter: w.major ? 0.2 : 0.14, sfx: w.major ? 'bigboom' : 'boom', soundSize: w.major ? 1.15 : 0.62,
+        seed: 26000 + i * 97,
+      };
+      const isRuler = i === 46;
+      const tBurst = tW + (isRuler ? 1.0 : 0.14);
+      const lead = w.major ? (isRuler ? 1.38 : 0.95) : 0.62;
+      const tLaunch = Math.max(0.12, tBurst - lead);
+      const dur = tBurst - tLaunch;
+      const x0 = Math.abs(node[0]) > 0.55 ? clamp(node[0] * 0.93, -1.45, 1.45) : (i % 2 ? 0.95 : -0.95);
+      const tint = hexToLinear(cat.colors[0]);
+      push(tLaunch, () => this.launchRocket(tLaunch, dur, x0, 0.06, node[0], node[1], { width: w.major ? 0.023 : 0.017, tint, alpha: 0.95, heat: 1, life: w.major ? 0.62 : 0.46, seed: i * 0.71 + 0.3 }, cat.colors[0]));
+      if (isRuler) {
+        push(tW + 0.1, () => this.yearLine(84, -1.05, DIAL_CY + 0.42, 1.05, DIAL_CY + 0.42, '#9CCFF5', 0.006, 1.8));
+        push(tW + 0.09, () => {
+          this.yearLine(10, -1.05, DIAL_CY + 0.3, -1.05, DIAL_CY + 0.55, '#FFFFFF', 0.012, 1.9);
+          this.yearLine(10, 1.05, DIAL_CY + 0.3, 1.05, DIAL_CY + 0.55, '#FFFFFF', 0.012, 1.9);
+        });
+        push(tW + 0.07, () => this.singlePoint(-1.05, DIAL_CY + 0.42, '#FFFFFF', 0.024, 1.8));
+        push(tW + 0.09, () => this.singlePoint(1.05, DIAL_CY + 0.42, '#FFFFFF', 0.024, 1.8));
+        for (let k = 0; k <= 15; k++) {
+          const mx = -1.05 + (2.1 * k) / 15;
+          const major = k % 5 === 0;
+          push(tW + 0.12 + k * 0.018, () => this.yearLine(major ? 7 : 4, mx, DIAL_CY + (major ? 0.35 : 0.39), mx, DIAL_CY + 0.48, '#E4F4FF', major ? 0.011 : 0.0075, 1.8));
+        }
+        for (let k = 0; k <= 15; k++) {
+          const mT = tW + 0.05 + k * 0.058;
+          const mx = -1.05 + (2.1 * k) / 15;
+          push(mT, () => this.singlePoint(mx, DIAL_CY + 0.42, '#FFFFFF', 0.02, 0.5));
+        }
+      }
+      push(tBurst, () => this.burst(def, [node[0], node[1], 0]));
+      if (w.major && i !== 13) {
+        push(tBurst + 0.02, () => this.burst({
+          kind: 'ring', colors: [cat.colors[0], '#FFE8C2'], count: 200, scale: w.scale * 0.92, life: 2.2, drag: 1.5,
+          ringTilt: 0.16 + ((i * 0.37) % 0.34), turbulence: 0.16, sfx: 'none', flashStrength: 0.25, seed: 36000 + i,
+        }, [node[0], node[1], 0]));
+      }
+      if (w.monthStart && i > 0) {
+        push(tW + 0.02, () => this.burst({
+          kind: 'ring', colors: ['#FFE2B8', '#FFD08A'], count: 84, scale: 0.32, life: 1.55, drag: 1.6,
+          ringTilt: 0.2 + ((i * 0.11) % 0.3), turbulence: 0.14, sfx: 'none', flashStrength: 0.02, seed: 41000 + i,
+        }, [1.04, 5.34, 0]));
+      }
+    }
+    // themed accents for milestone weeks (the event drives the picture)
+    const sp = (idx: number, fn: () => void) => push(YEAR_WEEK_START(idx) + 0.2, fn);
+    push(YEAR_WEEK_START(13) + 0.42, () => {
+      this.yearArc(28, -0.18, DIAL_CY + 0.04, 0.86, 1.86, 3.16, '#C6EBFF', 0.016, 1.55);
+      this.yearArc(16, -0.1, DIAL_CY + 0.06, 0.79, 2.02, 3.02, '#8AD2FF', 0.011, 1.45);
+    });
+    sp(16, () => this.burst({ kind: 'crossette', colors: ['#FFD36B', '#FFFFFF'], count: 26, scale: 0.8, life: 2.0, drag: 1.5, sfx: 'none', flashStrength: 0.18, seed: 71017 }, [0, DIAL_CY, 0]));
+    sp(23, () => this.burst({ kind: 'doubleHelix', colors: ['#8BE9BE', '#FFD36B'], count: 320, scale: 0.8, life: 2.4, drag: 1.5, sfx: 'none', flashStrength: 0.18, seed: 71024 }, [0, DIAL_CY, 0]));
+    sp(28, () => this.burst({ kind: 'spiral', colors: ['#FFD36B', '#FF9A7C'], count: 340, scale: 0.85, life: 2.5, drag: 1.45, ringTilt: 0.4, sfx: 'none', flashStrength: 0.22, seed: 71029 }, [0, DIAL_CY, 0]));
+    sp(32, () => this.burst({ kind: 'ring', colors: ['#FFF1D6', '#FFE0A8'], count: 270, scale: 1.0, life: 2.5, drag: 1.35, ringTilt: 0.0, hollow: 0.58, turbulence: 0.12, sfx: 'none', flashStrength: 0.1, seed: 71033 }, [0, DIAL_CY, 0]));
+    sp(36, () => this.burst({ kind: 'doubleHelix', colors: ['#6FE6FF', '#B49BFF'], count: 320, scale: 0.82, life: 2.4, drag: 1.45, sfx: 'none', flashStrength: 0.2, seed: 71037 }, [0, DIAL_CY, 0]));
+    push(YEAR_WEEK_START(46) + 1.02, () => {
+      // one light-day ruler: a thin scale line + tick points blooms once the lone marching light arrives
+      this.yearLine(56, -1.12, DIAL_CY + 0.38, 1.12, DIAL_CY + 0.38, '#BFE6FF', 0.0042, 2.0);
+      this.yearLine(26, -1.12, DIAL_CY + 0.38, 1.12, DIAL_CY + 0.38, '#EAF7FF', 0.012, 1.9);
+      this.yearLine(16, -1.0, DIAL_CY - 0.16, 1.0, DIAL_CY - 0.16, '#8AD2FF', 0.008, 1.55);
+      this.burst({ kind: 'star', colors: ['#BFE6FF', '#EAF7FF'], count: 200, scale: 0.62, life: 2.1, drag: 1.58, turbulence: 0.16, sfx: 'none', flashStrength: 0.1, seed: 71047 }, [0, DIAL_CY, 0]);
+    });
+    sp(48, () => this.burst({ kind: 'ring', colors: ['#8AD2FF', '#FFD9A0'], count: 200, scale: 0.86, life: 2.3, drag: 1.5, ringTilt: 0.34, sfx: 'none', flashStrength: 0.18, seed: 71049 }, [0, DIAL_CY, 0]));
+    // outro volley
+    const tOut = YEAR_OUTRO_START;
+    push(tOut + 0.25, () => this.burst({ kind: 'peony', colors: ['#FFF4E2', '#FFE2B8'], count: 300, scale: 0.62, life: 2.5, drag: 1.5, glitter: 0.18, sfx: 'bigboom', soundSize: 1.1, seed: 88001 }, [-0.72, 5.82, 0]));
+    push(tOut + 0.31, () => this.burst({ kind: 'peony', colors: ['#FFE2B8', '#FFD08A'], count: 300, scale: 0.62, life: 2.5, drag: 1.5, glitter: 0.18, sfx: 'none', seed: 88002 }, [0.72, 5.82, 0]));
+    push(tOut + 0.27, () => this.burst({ kind: 'ring', colors: ['#FFD9A0', '#FFFFFF'], count: 170, scale: 0.74, life: 2.3, drag: 1.52, ringTilt: 0.22, turbulence: 0.15, sfx: 'none', seed: 88005 }, [-0.72, 5.82, 0]));
+    push(tOut + 0.33, () => this.burst({ kind: 'ring', colors: ['#FFD9A0', '#FFFFFF'], count: 170, scale: 0.74, life: 2.3, drag: 1.52, ringTilt: -0.2, turbulence: 0.15, sfx: 'none', seed: 88006 }, [0.72, 5.82, 0]));
+    push(tOut + 1.02, () => this.burst({ kind: 'willow', colors: ['#FFD9A0', '#FFC470'], count: 220, scale: 0.64, life: 3.1, drag: 1.95, gravity: 1.1, sfx: 'boom', soundSize: 0.85, seed: 88003 }, [-1.36, 5.34, 0]));
+    push(tOut + 1.08, () => this.burst({ kind: 'willow', colors: ['#FFD9A0', '#FFC470'], count: 220, scale: 0.64, life: 3.1, drag: 1.95, gravity: 1.1, sfx: 'none', seed: 88004 }, [1.36, 5.34, 0]));
+    // outro: 13 rays collapse from the ring toward the centre — all 53 weeks gathering into one year
+    for (let k = 0; k < 13; k++) {
+      const idx = k * 4 + 1;
+      const ang = -Math.PI / 2 + (idx / YEAR_WEEKS_COUNT) * Math.PI * 2;
+      const xa = DIAL_CX + Math.cos(ang) * DIAL_RX * 0.86, ya = DIAL_CY + Math.sin(ang) * DIAL_RY * 0.86;
+      const xb = DIAL_CX + Math.cos(ang) * DIAL_RX * 0.14, yb = DIAL_CY + Math.sin(ang) * DIAL_RY * 0.14;
+      push(tOut + 0.18 + k * 0.045, () => this.yearLine(38, xa, ya, xb, yb, '#FFE2B8', 0.01, 1.9));
+    }
+    push(tOut + 0.62, () => this.singlePoint(DIAL_CX, DIAL_CY, '#FFF4E2', 0.045, 2.2));
+    // intro: five milestone nodes glimmer before the clock starts — a quiet promise of the year ahead
+    const hints: [number, number, string][] = [[0.9, 13, '#BFE6FF'], [1.48, 23, '#FFD36B'], [2.0, 32, '#FFF1D6'], [2.8, 46, '#BFE6FF'], [3.12, 52, '#FF9DB0']];
+    for (const [ht, hi, hc] of hints) {
+      const n = this.dialNode(hi);
+      push(ht, () => this.singlePoint(n[0], n[1], hc, 0.02, 2.3));
+    }
+    OUT.sort((a, b) => a.t - b.t);
+    this.yearCues = OUT;
+  }
+
+  private stepYear(dtReal: number) {
+    this.time += Math.min(dtReal, 0.05);
+    this.env.now = this.time;
+    while (this.yearCueCursor < this.yearCues.length && this.yearCues[this.yearCueCursor].t <= this.time + 1e-4) {
+      this.yearCues[this.yearCueCursor++].fn();
+    }
+    this.processScheduled();
+    this.stepRockets();
+    this.renderer.update(Math.min(dtReal, 0.05), this.time, defaultForces(), dtReal);
+    if (this.time >= YEAR_DUR) this.enterMainFromYear();
+  }
+
+  private enterMainFromYear() {
+    this.phase = 'main';
+    this.resetTransient();
+    this.time = LEGACY_ACT1_START;
+    this.env.now = this.time;
+    this.actIdx = 1;
+    let lo = 0, hi = this.cues.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (this.cues[m].t < LEGACY_ACT1_START - 1e-4) lo = m + 1; else hi = m; }
+    this.cueCursor = lo;
+  }
+
+  private buildYearFrame(): FrameState {
+    const t = this.time;
+    const f = defaultFrame();
+    f.time = t; f.realDtSafe = this.lastDtReal;
+    const base = this.baseCam();
+    const cam: Cam = { x: this.swayX * 0.06, y: 2.42 + 0.035 * Math.sin(t * 0.22), dist: base.dist * 0.985, fov: 50 };
+    f.cam = cam;
+    const stars: StarState = { ...f.stars, intensity: 0.82, twinkle: 0.75, tint: [0.86, 0.9, 1.0], tint2: [1, 0.9, 0.76], parallax: [this.swayX * 0.014, 0] };
+    const post = defaultPost();
+    post.bloomStrength = 0.5; post.reflect = 0.74; post.exposure = 0.92; post.saturation = 1.05;
+    const glowsOut: GlowItem[] = [];
+    for (const g of this.glows) {
+      const age = t - g.t0;
+      if (age < 0 || age > g.life) continue;
+      glowsOut.push({ pos: g.pos, color: g.color, size: g.size, alpha: g.alpha0 * Math.pow(1 - age / g.life, 2), rays: g.rays });
+    }
+    this.glows = this.glows.filter((g) => t - g.t0 < g.life + 0.2);
+    this.flashes = this.flashes.filter((fl) => t - fl.t0 < 1.3);
+    let fa = 0; let fc: [number, number, number] = [1, 0.92, 0.82];
+    for (const fl of this.flashes) { const age = t - fl.t0; if (age < 0 || age > 1.2) continue; fa += fl.amount * Math.exp(-age / 0.11); if (fl.amount > 0.2) fc = fl.color; }
+    post.flash = Math.min(0.3, fa); post.flashColor = fc;
+    for (const r of this.rockets) { if (!r.done && r.cu < 1) glowsOut.push({ pos: [r.cx, r.cy, 0], size: 0.28, color: [1.0, 0.9, 0.72], alpha: 0.28, rays: 0.6 }); }
+    const p = t < YEAR_INTRO
+      ? clamp((t - 0.15) / (YEAR_INTRO - 0.35), 0, 1) * (YEAR_WEEKS_COUNT - 0.5)
+      : clamp((t - YEAR_INTRO) / WEEK_DUR, 0, YEAR_WEEKS_COUNT);
+    const introK = Math.max(smoothstep(0.12, 0.9, t), smoothstep(YEAR_INTRO - 1.25, YEAR_INTRO + 0.35, t));
+    const endFade = 1 - smoothstep(YEAR_DUR - 1.2, YEAR_DUR - 0.05, t);
+    let dialPulse = 1.0;
+    const wIdx = Math.floor((t - YEAR_INTRO) / WEEK_DUR);
+    if (wIdx === 46) {
+      const tW = YEAR_WEEK_START(46);
+      dialPulse -= 0.5 * smoothstep(tW - 0.06, tW + 0.2, t) * (1 - smoothstep(tW + 0.98, tW + 1.3, t));
+    }
+    f.dial = {
+      progress: p, alpha: introK * endFade, center: [DIAL_CX, DIAL_CY], rxWorld: DIAL_RX, ryWorld: DIAL_RY,
+      colors: this.dialColors, pulse: dialPulse,
+    };
+    f.stars = stars; f.post = post; f.bodies = {}; f.formations = []; f.fluidGain = 0;
+    f.trail = { tau: 0.62, soft: 0.3, drift: [0, 0] };
+    f.glows = glowsOut; f.photo = null;
+    return f;
   }
 
   /** Upload prebuilt shape layers (call once after creation; built with font data ready). */
@@ -213,6 +406,13 @@ export class Director {
       c.dist = b.dist * (1 + 0.065 * m2) * (1 - 0.015 * Math.sin(u * 0.19));
       c.y = b.y - 0.2 * m2 + 0.05 * Math.sin(u * 0.26);
     }
+    if (t > 152.25 && t < 153.2) {
+      const k2 = Math.exp(-(t - 152.25) * 3.6) * (t > 152.3 ? 1 : 0.5);
+      c.x += Math.sin(t * 88) * 0.014 * k2;
+      c.y += Math.cos(t * 73) * 0.01 * k2;
+    }
+    const widen = smoothstep(145.8, 147.4, t) * (1 - smoothstep(153.05, 153.98, t));
+    c.dist *= 1 + 0.038 * widen;
     if (t > T.detonate && t < T.detonate + 0.7) {
       const k = Math.exp(-(t - T.detonate) * 7.0);
       c.x += Math.sin(t * 92) * 0.018 * k;
@@ -238,8 +438,8 @@ export class Director {
     try { navigator.vibrate?.(pattern); } catch { /* ignore */ }
   }
   private flash(pos: [number, number, number], color: [number, number, number], size: number, strength: number) {
-    this.glows.push({ pos, color, size: size * 0.42, alpha0: strength * 0.2, rays: 1, t0: this.time, life: 0.4 });
-    this.flashes.push({ t0: this.time, amount: 0.045 * Math.max(0, strength - 0.55), color });
+    this.glows.push({ pos, color, size: size * 0.3, alpha0: strength * 0.1, rays: 1, t0: this.time, life: 0.4 });
+    this.flashes.push({ t0: this.time, amount: 0.03 * Math.max(0, strength - 0.6), color });
   }
   burst(def: ShellDef, origin: [number, number, number]) {
     fireBurst(this.env, def, origin);
@@ -260,18 +460,18 @@ export class Director {
   }
 
   /** Rocket + apex burst helper. Returns absolute launch info for duo sync. */
-  private rocketBurst(tApex: number, x: number, y: number, def: ShellDef, o: { dur?: number; x0?: number; style?: Partial<RibbonStyle>; actStart?: number } = {}) {
+  private rocketBurst(tApex: number, x: number, y: number, def: ShellDef, o: { dur?: number; x0?: number; style?: Partial<RibbonStyle>; actStart?: number; rocketX?: number; rocketY?: number } = {}) {
     const actStart = o.actStart ?? ACTS[actIndexAt(Math.max(0, tApex - 0.01))].start;
     let dur = o.dur ?? clamp(0.5 + 0.14 * Math.sqrt(Math.max(0.5, y)), 0.62, 1.2);
     let tLaunch = tApex - dur;
     if (tLaunch < actStart + 0.04) { tLaunch = actStart + 0.04; dur = Math.max(0.3, tApex - tLaunch); }
     const x0 = o.x0 ?? clamp(x * 0.72 + (Math.random() - 0.5) * 0.25, -1.6, 1.6);
     const launchAt = tLaunch;
-    this.addCue(launchAt, () => this.launchRocket(launchAt, dur, x0, 0.05, x, y, o.style, def.colors[0]));
+    this.addCue(launchAt, () => this.launchRocket(launchAt, dur, x0, 0.05, o.rocketX ?? x, o.rocketY ?? y, o.style, def.colors[0]));
     this.addCue(tApex, () => this.burst(def, [x, y, 0]));
   }
   private B(t: number, def: ShellDef, x: number, y: number) { this.addCue(t, () => this.burst(def, [x, y, 0])); }
-  private RB(tApex: number, x: number, y: number, def: ShellDef, o: { dur?: number; x0?: number; style?: Partial<RibbonStyle>; actStart?: number } = {}) {
+  private RB(tApex: number, x: number, y: number, def: ShellDef, o: { dur?: number; x0?: number; style?: Partial<RibbonStyle>; actStart?: number; rocketX?: number; rocketY?: number } = {}) {
     this.rocketBurst(tApex, x, y, def, o);
   }
   private pistil(tApex: number, x: number, y: number, colors: string[], scale = 0.42) {
@@ -384,21 +584,21 @@ export class Director {
     this.RB(56.9, 0.6, 3.5, { kind: 'peony', colors: [...COL.gold], count: 280, scale: 0.56, life: 2.2, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
 
     // ================= ACT 3 ECLIPSE 58–82 =================
-    this.RB(66.0, 0.0, 3.72, { kind: 'ring', colors: ['#FFF1D6', '#FFE0A8'], count: 280, scale: 1.5, life: 2.8, drag: 1.32, turbulence: 0.24, stretch: 0.11, ringTilt: 0.0, sfx: 'bigboom', soundSize: 1.5, hollow: 1.1, flashStrength: 0.16 }, { style: { tint: [1, 0.9, 0.72], width: 0.026 } });
-    this.addCue(66.0, () => this.burst({ kind: 'peony', colors: ['#FFF4E2', '#FFE2B0'], count: 460, scale: 1.28, life: 3.0, drag: 1.3, turbulence: 0.3, stretch: 0.12, sfx: 'none', hollow: 1.1, flashStrength: 0.1, flat: 0.1 }, [0, 3.72, 0]));
+    this.RB(66.0, 0.0, 3.72, { kind: 'ring', colors: ['#FFF1D6', '#FFE0A8'], count: 220, scale: 1.5, life: 2.7, drag: 1.32, turbulence: 0.2, stretch: 0.11, ringTilt: 0.0, sfx: 'bigboom', soundSize: 1.5, hollow: 1.1, flashStrength: 0.12 }, { style: { tint: [1, 0.9, 0.72], width: 0.026 }, rocketX: -1.28, rocketY: 2.62 });
+    this.addCue(66.0, () => this.burst({ kind: 'peony', colors: ['#FFF1D6', '#FFDFA8'], count: 320, scale: 1.2, life: 2.9, drag: 1.32, turbulence: 0.26, stretch: 0.12, sfx: 'none', hollow: 1.1, flashStrength: 0.08, flat: 0.08 }, [0, 3.72, 0]));
     this.sm(66.0, 66.95, 0.22);
     this.addCue(66.05, () => this.playSfx('shimmer', { size: 1.2 }));
     this.crackleAt(66.4, 0, 3.72, 1.0);
-    this.RB(67.7, 0.0, 3.72, { kind: 'ring', colors: ['#FFFFFF', '#FFE6C0'], count: 280, scale: 1.12, life: 2.7, drag: 1.5, ringTilt: 0.16, sfx: 'boom', soundSize: 1.0, hollow: 0.98, flashStrength: 0.3 });
+    this.RB(67.7, 0.0, 3.72, { kind: 'ring', colors: ['#FFFFFF', '#FFE6C0'], count: 280, scale: 1.12, life: 2.7, drag: 1.5, ringTilt: 0.16, sfx: 'boom', soundSize: 1.0, hollow: 0.98, flashStrength: 0.3 }, { rocketX: 1.26, rocketY: 2.58 });
     this.RB(68.8, -0.25, 3.6, { kind: 'willow', colors: ['#FFE9C6', '#FFD9A0'], count: 300, scale: 0.82, life: 3.6, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 0.95 });
     this.RB(69.5, 0.3, 3.45, { kind: 'willow', colors: ['#FFE9C6', '#FFD9A0'], count: 300, scale: 0.82, life: 3.6, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 0.95 });
-    this.RB(71.55, 0.0, 3.72, { kind: 'chrysanthemum', colors: ['#FFF6EA', '#FFDFA8'], count: 620, scale: 1.42, life: 3.1, drag: 1.45, turbulence: 0.32, stretch: 0.135, sfx: 'bigboom', soundSize: 1.6, hollow: 1.1, flashStrength: 0.2, flat: 0.1 }, { dur: 1.1 });
-    this.addCue(71.55, () => this.burst({ kind: 'ring', colors: ['#FFE9C6', '#FFFFFF'], count: 260, scale: 1.56, life: 2.7, drag: 1.4, ringTilt: 0.1, sfx: 'none', hollow: 1.12, flashStrength: 0.1 }, [0, 3.72, 0]));
+    this.RB(71.55, 0.0, 3.72, { kind: 'chrysanthemum', colors: ['#FFF1D8', '#FFDFA8'], count: 460, scale: 1.36, life: 3.0, drag: 1.45, turbulence: 0.28, stretch: 0.135, sfx: 'bigboom', soundSize: 1.55, hollow: 1.1, flashStrength: 0.16, flat: 0.08 }, { dur: 1.1, rocketX: -1.28, rocketY: 2.62 });
+    this.addCue(71.55, () => this.burst({ kind: 'ring', colors: ['#FFE9C6', '#FFFFFF'], count: 190, scale: 1.5, life: 2.6, drag: 1.4, ringTilt: 0.1, sfx: 'none', hollow: 1.12, flashStrength: 0.08 }, [0, 3.72, 0]));
     this.sm(71.55, 72.0, 0.26);
     this.addCue(71.6, () => this.playSfx('shimmer', { size: 1.1 }));
     this.RB(73.0, -1.15, 3.1, { kind: 'peony', colors: ['#FFF1D6', '#FFFFFF'], count: 280, scale: 0.62, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
     this.RB(73.5, 1.15, 3.2, { kind: 'peony', colors: ['#FFF1D6', '#FFE2B0'], count: 280, scale: 0.62, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
-    this.RB(74.6, 0.0, 3.72, { kind: 'spiral', colors: ['#FFFFFF', '#FFE0A8'], count: 430, scale: 1.15, life: 2.8, drag: 1.5, ringTilt: 0.42, sfx: 'boom', soundSize: 1.1, hollow: 0.72, flashStrength: 0.35 }, { dur: 1.0 });
+    this.RB(74.6, 0.0, 3.72, { kind: 'spiral', colors: ['#FFFFFF', '#FFE0A8'], count: 430, scale: 1.15, life: 2.8, drag: 1.5, ringTilt: 0.42, sfx: 'boom', soundSize: 1.1, hollow: 0.72, flashStrength: 0.35 }, { dur: 1.0, rocketX: 1.28, rocketY: 2.6 });
     this.RB(76.4, -0.6, 3.9, { kind: 'crossette', colors: ['#FFF1D6', '#FFFFFF'], count: 26, scale: 0.85, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 });
     this.RB(77.3, 0.65, 3.85, { kind: 'crossette', colors: ['#FFF1D6', '#FFE2B0'], count: 26, scale: 0.85, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 });
     this.RB(78.6, 0.0, 3.7, { kind: 'peony', colors: ['#FFF4E2', '#FFE9C6'], count: 380, scale: 0.9, life: 2.4, drag: 1.58, glitter: 0.12, sfx: 'boom', soundSize: 1.0 });
@@ -473,8 +673,8 @@ export class Director {
     this.RB(134.8, 0, 4.05, { kind: 'ring', colors: [...COL.rose], count: 290, scale: 1.22, life: 2.5, drag: 1.5, ringTilt: 0.24, sfx: 'boom', soundSize: 1.0 }, { actStart: T.finale });
     this.RB(135.4, -1.1, 3.4, { kind: 'peony', colors: [...COL.rose], count: 300, scale: 0.86, life: 2.3, drag: 1.58, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
     this.RB(135.55, 1.1, 3.5, { kind: 'peony', colors: [...COL.azure], count: 300, scale: 0.86, life: 2.3, drag: 1.58, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(135.7, 0, 4.08, { kind: 'peony', colors: [...COL.goldW], count: 440, scale: 1.12, life: 2.6, drag: 1.5, glitter: 0.16, sfx: 'boom', soundSize: 1.15 }, { actStart: T.finale });
-    this.RB(136.7, 0, 3.95, { kind: 'crossette', colors: ['#FFD9A0', '#FF9DB0'], count: 28, scale: 0.98, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 1.0 }, { actStart: T.finale });
+    this.RB(135.7, 0, 6.2, { kind: 'peony', colors: [...COL.goldW], count: 360, scale: 0.88, life: 2.5, drag: 1.52, glitter: 0.16, sfx: 'boom', soundSize: 1.1 }, { actStart: T.finale, dur: 0.55 });
+    this.RB(136.7, 0, 6.28, { kind: 'crossette', colors: ['#FFD9A0', '#FF9DB0'], count: 28, scale: 0.86, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale, dur: 0.55 });
     this.RB(137.4, -1.15, 3.2, { kind: 'willow', colors: [...COL.gold], count: 300, scale: 0.85, life: 3.5, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
     this.RB(137.8, 1.15, 3.3, { kind: 'willow', colors: [...COL.gold], count: 300, scale: 0.85, life: 3.5, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
     this.RB(139.4, -1.15, 3.05, { kind: 'peony', colors: [...COL.coral], count: 260, scale: 0.68, life: 2.2, drag: 1.62, sfx: 'boom', soundSize: 0.85 }, { actStart: T.finale });
@@ -501,6 +701,122 @@ export class Director {
     this.RB(145.9, 0, 6.25, { kind: 'ring', colors: [...COL.gold, ...COL.rose], count: 300, scale: 1.15, life: 2.7, drag: 1.5, ringTilt: 0.18, sfx: 'boom', soundSize: 1.0 }, { actStart: T.finale, dur: 0.85 });
     this.RB(146.35, -1.2, 3.2, { kind: 'peony', colors: [...COL.gold], count: 240, scale: 0.62, life: 2.2, drag: 1.62, sfx: 'boom', soundSize: 0.8 }, { actStart: T.finale, dur: 0.45 });
     this.RB(146.6, 1.2, 3.35, { kind: 'peony', colors: [...COL.rose], count: 240, scale: 0.62, life: 2.2, drag: 1.62, sfx: 'boom', soundSize: 0.8 }, { actStart: T.finale, dur: 0.45 });
+
+    // ================= VICTORIA HARBOUR GRAND FINALE (R2: pickets → fan → high burst → gold waterfall → closure) =================
+    const F = { actStart: T.finale };
+    // Wave A — sparse picket shots with air between them (tension before the wall)
+    this.RB(146.98, -0.95, 5.98, { kind: 'peony', colors: [...COL.gold], count: 170, scale: 0.5, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.72 }, { ...F, dur: 0.55 });
+    this.RB(147.1, 0.02, 6.2, { kind: 'peony', colors: [...COL.goldW], count: 180, scale: 0.54, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.72 }, { ...F, dur: 0.55 });
+    this.RB(147.22, 0.96, 5.98, { kind: 'peony', colors: [...COL.gold], count: 170, scale: 0.5, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.72 }, { ...F, dur: 0.55 });
+
+    // Wave B — alternating left / right fan (warm gold & rose), then two high rings
+    this.RB(147.78, -1.36, 6.02, { kind: 'peony', colors: [...COL.rose], count: 280, scale: 0.78, life: 2.4, drag: 1.55, glitter: 0.18, sfx: 'boom', soundSize: 0.95 }, { ...F, dur: 0.45 });
+    this.RB(147.92, 1.36, 6.02, { kind: 'peony', colors: [...COL.goldW], count: 280, scale: 0.78, life: 2.4, drag: 1.55, glitter: 0.18, sfx: 'boom', soundSize: 0.95 }, { ...F, dur: 0.45 });
+    this.RB(148.06, -0.72, 6.6, { kind: 'peony', colors: [...COL.goldW], count: 270, scale: 0.74, life: 2.4, drag: 1.55, sfx: 'boom', soundSize: 0.85 }, { ...F, dur: 0.45 });
+    this.RB(148.2, 0.72, 6.6, { kind: 'peony', colors: [...COL.rose], count: 270, scale: 0.74, life: 2.4, drag: 1.55, sfx: 'boom', soundSize: 0.85 }, { ...F, dur: 0.45 });
+    this.RB(148.34, -0.9, 6.74, { kind: 'ring', colors: [...COL.gold], count: 210, scale: 0.62, life: 2.3, drag: 1.55, ringTilt: 0.28, turbulence: 0.16, sfx: 'none' }, { ...F, dur: 0.45 });
+    this.RB(148.34, 0.9, 6.74, { kind: 'ring', colors: [...COL.gold], count: 210, scale: 0.62, life: 2.3, drag: 1.55, ringTilt: 0.28, turbulence: 0.16, sfx: 'none' }, { ...F, dur: 0.45 });
+
+    // Wave C — one high central main burst with two low side supports
+    this.RB(149.0, 0, 7.0, { kind: 'chrysanthemum', colors: [...COL.goldW, '#FFFFFF'], count: 420, scale: 1.0, life: 2.9, drag: 1.55, stretch: 0.16, glitter: 0.2, sfx: 'bigboom', soundSize: 1.55 }, { ...F, dur: 0.52 });
+    this.RB(149.04, -1.34, 5.78, { kind: 'peony', colors: [...COL.gold], count: 230, scale: 0.64, life: 2.3, drag: 1.58, sfx: 'none' }, { ...F, dur: 0.5 });
+    this.RB(149.04, 1.34, 5.78, { kind: 'peony', colors: [...COL.rose], count: 230, scale: 0.64, life: 2.3, drag: 1.58, sfx: 'none' }, { ...F, dur: 0.5 });
+    this.RB(149.08, 0, 6.98, { kind: 'ring', colors: [...COL.gold, '#FFFFFF'], count: 230, scale: 0.95, life: 2.5, drag: 1.5, ringTilt: 0.18, turbulence: 0.15, sfx: 'none' }, { ...F, dur: 0.52 });
+    this.sm(149.0, 149.34, 0.3);
+
+    // Wave D — golden waterfall: six tall willows pouring across the full width
+    const fall: [number, number, number][] = [[-1.4, 5.98, 0.86], [-0.84, 6.12, 0.9], [-0.28, 6.26, 0.96], [0.28, 6.26, 0.96], [0.84, 6.12, 0.9], [1.4, 5.98, 0.86]];
+    fall.forEach(([fx, fy, fs], k) => {
+      this.RB(150.08, fx, fy, {
+        kind: 'willow', colors: k % 2 ? ['#FFE2B8', '#FFD08A'] : ['#FFD9A0', '#FFC470'], count: 250,
+        scale: fs, life: 2.15, gravity: 1.25, drag: 2.05, stretch: 0.18, glitter: 0.18,
+        sfx: k === 2 ? 'bigboom' : (k === 5 ? 'boom' : 'none'), soundSize: k === 2 ? 1.5 : 1.0,
+      }, { ...F, dur: 0.55 });
+    });
+    this.crackleAt(150.38, 0, 6.25, 1.6);
+    this.sm(150.08, 150.5, 0.28);
+
+    // Wave E — three beats with strong scale contrast: low front row (151.12) → asymmetric fan (151.52) → ONE giant shell + full-width ring (152.05)
+    const dimCols = (cols: string[]) => cols.map((c) => mixHex(c, '#262631', 0.4));
+    // E1 — low front row, small shells (25–45% screen)
+    this.RB(151.12, -1.44, 5.62, { kind: 'peony', colors: [...COL.goldW], count: 190, scale: 0.54, life: 1.08, drag: 1.58, glitter: 0.18, sfx: 'boom', soundSize: 0.95, flashStrength: 0.22 }, { ...F, dur: 0.46, x0: -1.62 });
+    this.RB(151.12, -0.5, 5.74, { kind: 'peony', colors: [...COL.rose], count: 180, scale: 0.5, life: 1.08, drag: 1.58, sfx: 'none', flashStrength: 0.22 }, { ...F, dur: 0.46, x0: -0.42 });
+    this.RB(151.13, 0.68, 5.68, { kind: 'chrysanthemum', colors: [...COL.goldW], count: 200, scale: 0.54, life: 1.12, drag: 1.58, sfx: 'boom', soundSize: 0.95, flashStrength: 0.22 }, { ...F, dur: 0.46, x0: 0.52 });
+    this.RB(151.13, 1.44, 5.58, { kind: 'peony', colors: [...COL.gold], count: 180, scale: 0.5, life: 1.08, drag: 1.58, sfx: 'none', flashStrength: 0.22 }, { ...F, dur: 0.46, x0: 1.6 });
+    this.sm(151.12, 151.42, 0.34);
+    // E2 — asymmetric mid-high fan + far dim stars for depth
+    this.RB(151.46, -1.22, 6.4, { kind: 'willow', colors: [...COL.gold], count: 175, scale: 0.58, life: 1.28, drag: 1.9, gravity: 1.06, stretch: 0.17, sfx: 'boom', soundSize: 1.0, flashStrength: 0.22 }, { ...F, dur: 0.48, x0: -1.42 });
+    this.RB(151.46, -0.26, 6.66, { kind: 'chrysanthemum', colors: [...COL.rose], count: 165, scale: 0.52, life: 1.05, drag: 1.55, sfx: 'none', flashStrength: 0.2 }, { ...F, dur: 0.48, x0: -0.15 });
+    this.RB(151.48, 0.62, 6.58, { kind: 'peony', colors: [...COL.goldW], count: 155, scale: 0.5, life: 1.05, drag: 1.55, sfx: 'none', flashStrength: 0.2 }, { ...F, dur: 0.48, x0: 0.72 });
+    this.RB(151.48, 1.34, 6.74, { kind: 'willow', colors: [...COL.gold], count: 170, scale: 0.56, life: 1.28, drag: 1.9, gravity: 1.06, stretch: 0.17, sfx: 'none', flashStrength: 0.22 }, { ...F, dur: 0.48, x0: 1.5 });
+    this.RB(151.5, -1.72, 7.16, { kind: 'star', colors: dimCols(['#8AD2FF', '#FFFFFF']), count: 110, scale: 0.34, life: 1.55, drag: 1.6, turbulence: 0.14, sfx: 'none', flashStrength: 0.16 }, { ...F, dur: 0.46, x0: -1.56 });
+    this.RB(151.5, 1.68, 7.22, { kind: 'star', colors: dimCols(['#FFD9A0', '#FFFFFF']), count: 110, scale: 0.32, life: 1.55, drag: 1.6, turbulence: 0.14, sfx: 'none', flashStrength: 0.16 }, { ...F, dur: 0.46, x0: 1.56 });
+    this.sm(151.46, 151.78, 0.32);
+    // E3 — the ONE giant shell (≈110–120% screen width) with a hollow core + oversized ring + two low supports
+    this.RB(152.25, 0.08, 6.98, { kind: 'chrysanthemum', colors: [...COL.goldW, ...COL.gold], count: 285, scale: 1.46, life: 3.3, drag: 1.5, stretch: 0.15, glitter: 0.12, hollow: 0.58, flashStrength: 0.035, sfx: 'bigboom', soundSize: 1.75 }, { ...F, dur: 0.5, x0: 0.1 });
+    this.RB(152.27, 0.08, 6.92, { kind: 'ring', colors: [...COL.gold, ...COL.goldW], count: 160, scale: 1.66, life: 2.9, drag: 1.42, ringTilt: 0.14, turbulence: 0.16, sfx: 'none', flashStrength: 0.01 }, { ...F, dur: 0.5, x0: 0.1 });
+    // two lower side shells with a clear dark gap under the main burst
+    this.RB(152.38, -1.66, 4.18, { kind: 'peony', colors: [...COL.rose], count: 150, scale: 0.42, life: 2.0, drag: 1.6, glitter: 0.16, sfx: 'none', flashStrength: 0.16 }, { ...F, dur: 0.5, x0: -1.72 });
+    this.RB(152.48, 1.62, 4.26, { kind: 'peony', colors: [...COL.gold], count: 150, scale: 0.42, life: 2.0, drag: 1.6, glitter: 0.16, sfx: 'none', flashStrength: 0.16 }, { ...F, dur: 0.5, x0: 1.7 });
+    // near-water batteries at the edges (strong reflections, readable separate small shells)
+    this.RB(152.62, -1.68, 2.72, { kind: 'peony', colors: [...COL.goldW], count: 120, scale: 0.36, life: 1.9, drag: 1.65, sfx: 'pop', soundSize: 0.5, flashStrength: 0.14 }, { ...F, dur: 0.46, x0: -1.58 });
+    this.RB(152.72, 1.64, 2.82, { kind: 'peony', colors: [...COL.rose], count: 120, scale: 0.36, life: 1.9, drag: 1.65, sfx: 'none', flashStrength: 0.14 }, { ...F, dur: 0.46, x0: 1.58 });
+    this.crackleAt(152.58, 0, 6.8, 1.6);
+    this.crackleAt(152.88, 0, 6.7, 1.2);
+    this.addCue(152.4, () => this.arcFlash(0, 6.6, 0.15));
+    this.sm(152.25, 152.92, 0.2);
+
+    // Dark breath (≈0.55s of only falling embers) → afterglow willows return with the lettering
+    this.RB(153.58, -0.58, 6.76, { kind: 'willow', colors: ['#FFE2B8', '#FFC470'], count: 250, scale: 0.72, life: 4.0, gravity: 1.05, drag: 1.9, stretch: 0.18, sfx: 'none' }, { ...F, dur: 0.46 });
+    this.RB(153.58, 0.58, 6.76, { kind: 'willow', colors: ['#FFE2B8', '#FFC470'], count: 250, scale: 0.72, life: 4.0, gravity: 1.05, drag: 1.9, stretch: 0.18, sfx: 'none' }, { ...F, dur: 0.46 });
+    this.RB(153.7, 0, 6.78, { kind: 'ring', colors: [...COL.gold, '#FFFFFF'], count: 200, scale: 0.8, life: 2.6, drag: 1.5, ringTilt: 0.2, turbulence: 0.14, sfx: 'pop', soundSize: 0.85 }, { ...F, dur: 0.46 });
+  }
+
+  /** A single brief light point with a tiny halo (marching ruler in W47). */
+  private singlePoint(x: number, y: number, hex: string, size: number, life: number) {
+    const c = hexToLinear(hex);
+    this.renderer.sparks.spawn(1, (_i, s) => {
+      s.x = x; s.y = y; s.z = 0; s.vx = 0; s.vy = 0.05; s.vz = 0;
+      s.life = life; s.cool = 1; s.size = size; s.seed = Math.random();
+      s.r = c[0]; s.g = c[1]; s.b = c[2]; s.turb = 0.02; s.drag = 0.4; s.grav = 0.02; s.buoy = 0; s.stretch = 0;
+    });
+    this.glows.push({ pos: [x, y, 0], color: c, size: 0.15, alpha0: 0.3, rays: 1, t0: this.time, life: 0.35 });
+  }
+
+  /** A thin arc of light points (lunar crescent accent for W14). */
+  private yearArc(points: number, cx: number, cy: number, radius: number, a0: number, a1: number, hex: string, size: number, life: number) {
+    const c = hexToLinear(hex);
+    this.renderer.sparks.spawn(points, (i, s) => {
+      const f = points > 1 ? i / (points - 1) : 0.5;
+      const a = a0 + (a1 - a0) * f;
+      s.x = cx + Math.cos(a) * radius + (Math.random() - 0.5) * 0.008;
+      s.y = cy + Math.sin(a) * radius * 0.92 + (Math.random() - 0.5) * 0.008;
+      s.z = 0;
+      s.vx = 0; s.vy = 0.045 + Math.random() * 0.03; s.vz = 0;
+      s.life = life * (0.85 + Math.random() * 0.25); s.cool = 1; s.size = size; s.seed = Math.random();
+      s.r = c[0]; s.g = c[1]; s.b = c[2]; s.turb = 0.03; s.drag = 0.5; s.grav = 0.04; s.buoy = 0; s.stretch = 0;
+    });
+  }
+
+  /** A row of slow drifting light points (used for the one-light-day ruler in W47). */
+  private yearLine(points: number, x0: number, y0: number, x1: number, y1: number, hex: string, size: number, life: number) {
+    const c = hexToLinear(hex);
+    this.renderer.sparks.spawn(points, (i, s) => {
+      const f = points > 1 ? i / (points - 1) : 0.5;
+      s.x = x0 + (x1 - x0) * f + (Math.random() - 0.5) * 0.014;
+      s.y = y0 + (y1 - y0) * f + (Math.random() - 0.5) * 0.014;
+      s.z = 0;
+      s.vx = 0; s.vy = 0.04 + Math.random() * 0.04; s.vz = 0;
+      s.life = life * (0.82 + Math.random() * 0.3); s.cool = 1; s.size = size; s.seed = Math.random();
+      s.r = c[0]; s.g = c[1]; s.b = c[2]; s.turb = 0.04; s.drag = 0.6; s.grav = 0.05; s.buoy = 0; s.stretch = 0;
+    });
+  }
+
+  /** Extra full-screen flash used at the two biggest harbour volleys. */
+  private arcFlash(x: number, y: number, amount: number) {
+    this.flashes.push({ t0: this.time, amount, color: [1, 0.93, 0.84] });
+    if (!this.fastForward) this.haptic([18, 24, 40]);
+    void x; void y;
   }
 
   // ================= lifecycle =================
@@ -522,22 +838,36 @@ export class Director {
     this.lastUserFire = -100; this.lastAmbient = -100;
   }
 
-  async startShow(startAt = 0) {
+  /** Start the experience at a global timeline second (0 = 2026 chapter, YEAR_DUR+120 = direct to finale). */
+  async startShow(globalStart = 0) {
     this.resetTransient();
-    this.time = startAt;
-    this.actIdx = actIndexAt(startAt);
+    const g = Math.max(0, globalStart);
     this.started = true;
     this.playing = true;
     this.paused = false;
-    this.showStartOffset = startAt;
+    this.showStartOffset = g;
+    if (g < YEAR_DUR - 0.05) {
+      this.phase = 'year';
+      this.time = g;
+      this.env.now = g;
+      let lo = 0, hi = this.yearCues.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (this.yearCues[m].t < g - 1e-4) lo = m + 1; else hi = m; }
+      this.yearCueCursor = lo;
+      await this.audio.unlock();
+      this.audio.startYearScore(g);
+      return;
+    }
+    this.phase = 'main';
+    const legacyStart = clamp(globalToLegacy(g), LEGACY_ACT1_START, T.free);
+    this.time = legacyStart;
     this.env.now = this.time;
-    // position cue cursor at first cue >= startAt
+    this.actIdx = actIndexAt(legacyStart);
     let lo = 0, hi = this.cues.length;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (this.cues[m].t < startAt - 1e-4) lo = m + 1; else hi = m; }
+    while (lo < hi) { const m = (lo + hi) >> 1; if (this.cues[m].t < legacyStart - 1e-4) lo = m + 1; else hi = m; }
     this.cueCursor = lo;
     await this.audio.unlock();
-    this.audio.startScore(startAt);
-    if (startAt >= T.free - 0.1) this.audio.startFreeMusic();
+    this.audio.startScore(legacyStart);
+    if (legacyStart >= T.free - 0.05) this.enterFreeMode();
   }
 
   pause() {
@@ -555,28 +885,49 @@ export class Director {
     void this.startShow(0);
   }
 
-  /** Debug: deterministically fast-forward to a show time (pauses playback). */
-  debugSeek(target: number) {
-    const t = clamp(target, 0, 220);
+  /** Debug: deterministically fast-forward to a global timeline second (pauses playback). */
+  debugSeek(globalTarget: number) {
+    const target = clamp(globalTarget, 0, TOTAL_DURATION + 30);
     this.resetTransient();
-    const idx = actIndexAt(t);
-    const start = ACTS[idx].start;
-    this.time = start;
-    this.actIdx = idx;
-    this.env.now = start;
-    let lo = 0, hi = this.cues.length;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (this.cues[m].t < start - 1e-4) lo = m + 1; else hi = m; }
-    this.cueCursor = lo;
     this.started = true;
     this.playing = false;
     this.fastForward = true;
     let guard = 0;
-    const maxSteps = 4200;
-    // note: stepShow checks playing; emulate with force
-    while (this.time < t - 1e-4 && guard < maxSteps) {
+    if (target < YEAR_DUR - 0.02) {
+      this.phase = 'year';
+      this.time = 0;
+      this.env.now = 0;
+      this.yearCueCursor = 0;
+      while (this.time < target - 1e-4 && guard < 14000) {
+        this.time += 1 / 30;
+        if (this.time > target) this.time = target;
+        this.env.now = this.time;
+        while (this.yearCueCursor < this.yearCues.length && this.yearCues[this.yearCueCursor].t <= this.time + 1e-4) {
+          this.yearCues[this.yearCueCursor++].fn();
+        }
+        this.processScheduled();
+        this.stepRockets();
+        this.renderer.update(1 / 30, this.time, defaultForces(), 1 / 30);
+        guard++;
+      }
+      this.fastForward = false;
+      this.playing = false;
+      return;
+    }
+    const legacyTarget = clamp(globalToLegacy(target), LEGACY_ACT1_START, 240);
+    const idx = actIndexAt(legacyTarget);
+    const start = Math.max(LEGACY_ACT1_START, ACTS[idx].start);
+    this.phase = 'main';
+    this.time = start;
+    this.env.now = start;
+    this.actIdx = idx;
+    let lo = 0, hi = this.cues.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (this.cues[m].t < start - 1e-4) lo = m + 1; else hi = m; }
+    this.cueCursor = lo;
+    while (this.time < legacyTarget - 1e-4 && guard < 8000) {
       this.time += (1 / 30) * this.timeScale(this.time);
+      if (this.time > legacyTarget) this.time = legacyTarget;
       this.env.now = this.time;
-      if (this.time > t) this.time = t;
       this.processCuesAndSchedules();
       this.stepRockets();
       this.stepFluid(1 / 30);
@@ -606,14 +957,16 @@ export class Director {
       const c = this.cues[this.cueCursor++];
       c.fn();
     }
-    if (this.scheduled.length) {
-      const due = this.scheduled.filter((s) => s.at <= this.time + 1e-4);
-      if (due.length) {
-        this.scheduled = this.scheduled.filter((s) => s.at > this.time + 1e-4);
-        due.sort((a, b) => a.at - b.at);
-        for (const s of due) s.fn();
-      }
-    }
+    this.processScheduled();
+  }
+
+  private processScheduled() {
+    if (!this.scheduled.length) return;
+    const due = this.scheduled.filter((s) => s.at <= this.time + 1e-4);
+    if (!due.length) return;
+    this.scheduled = this.scheduled.filter((s) => s.at > this.time + 1e-4);
+    due.sort((a, b) => a.at - b.at);
+    for (const s of due) s.fn();
   }
 
   // ================= stepping =================
@@ -622,6 +975,7 @@ export class Director {
     this.swayX += (this.swayTarget - this.swayX) * Math.min(1, dtReal * 3.0);
     if (!this.started || !this.playing || this.paused) return;
     dtReal = Math.min(dtReal, 0.05);
+    if (this.phase === 'year') { this.stepYear(dtReal); return; }
     const ts = this.timeScale(this.time);
     const dtShow = dtReal * ts;
     const prevTime = this.time;
@@ -709,10 +1063,10 @@ export class Director {
           const px = c[0] + Math.cos(a) * rad * 0.72;
           const py = c[1] + Math.sin(a) * rad * 0.5;
           const phase = Math.floor(t / 1.7) % 2;
-          const pal = phase === 0 ? [1.0, 0.4, 0.06] : [0.02, 0.52, 1.0];
-          const tint = k % 5 === 4 ? [0.85, 0.7, 0.5] : pal;
-          const b = 0.115 * env;
-          fluid.splat(px, py, (-Math.sin(a) * 0.5 - Math.cos(a) * 0.12) * env, (Math.cos(a) * 0.5 - Math.sin(a) * 0.12) * env, tint[0] * b, tint[1] * b, tint[2] * b, 0.00095);
+          const pal = phase === 0 ? [1.0, 0.64, 0.26] : [0.08, 0.62, 1.0];
+          const tint = k % 5 === 4 ? [0.82, 0.86, 1.0] : pal;
+          const b = 0.09 * env;
+          fluid.splat(px, py, (-Math.sin(a) * 0.5 - Math.cos(a) * 0.12) * env, (Math.cos(a) * 0.5 - Math.sin(a) * 0.12) * env, tint[0] * b, tint[1] * b, tint[2] * b, 0.00082);
         }
       }
     } else if (fluid.enabled && t < T.free) {
@@ -746,9 +1100,10 @@ export class Director {
     const col = palettes[Math.floor(Math.random() * palettes.length)];
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
     const side = Math.random() < 0.5 ? -1 : 1;
-    const x = side * (1.22 + Math.random() * 0.4);
-    const y = 5.05 + Math.random() * 0.75;
-    const def: ShellDef = { kind, colors: [...col], count: kind === 'crossette' ? 26 : 320, scale: kind === 'willow' ? 0.62 : 0.54 + Math.random() * 0.24, life: kind === 'willow' ? 3.2 : 2.4, drag: kind === 'willow' ? 1.95 : undefined, gravity: kind === 'willow' ? 1.1 : undefined, sfx: kind === 'ring' ? 'pop' : 'boom', soundSize: 0.8 };
+    const low = Math.random() < 0.3;
+    const x = side * (low ? 1.3 + Math.random() * 0.25 : 1.22 + Math.random() * 0.4);
+    const y = low ? 3.0 + Math.random() * 0.5 : 5.05 + Math.random() * 0.75;
+    const def: ShellDef = { kind, colors: [...col], count: kind === 'crossette' ? 26 : 320, scale: low ? 0.44 : (kind === 'willow' ? 0.62 : 0.54 + Math.random() * 0.24), life: kind === 'willow' ? 3.2 : 2.4, drag: kind === 'willow' ? 1.95 : undefined, gravity: kind === 'willow' ? 1.1 : undefined, sfx: kind === 'ring' ? 'pop' : 'boom', soundSize: 0.8 };
     const dur = 0.8 + Math.random() * 0.25;
     this.launchRocket(this.time, dur, x * 0.75, 0.05, x, y, undefined, col[0]);
     this.schedule(dur, () => this.burst(def, [x, y, 0]));
@@ -853,7 +1208,7 @@ export class Director {
     const t = this.time;
     const cam = this.currentCam();
     // ambient shells when idle
-    if (this.freeActive() && t > this.aiQuietUntil && t - this.lastUserFire > 1.8 && t - this.lastAmbient > 2.3) {
+    if (this.freeActive() && t > this.aiQuietUntil && t - this.lastUserFire > 1.5 && t - this.lastAmbient > 1.75) {
       this.lastAmbient = t;
       this.ambientFire();
     }
@@ -1015,6 +1370,7 @@ export class Director {
 
   // ================= frame construction =================
   buildFrame(): FrameState {
+    if (this.started && this.phase === 'year') return this.buildYearFrame();
     const t = this.time;
     const realT = this.started ? t : (performance.now() / 1000) % 120;
     const f = defaultFrame();
@@ -1034,6 +1390,7 @@ export class Director {
     let sparkOpts = { sizeScale: 1, stretchScale: 1, gain: 1 };
     let trail = { tau: 0.56, soft: 0.32, drift: [0, 0] as [number, number] };
     let photo: { alpha: number; glow: number } | null = null;
+    let skylineVal = 0;
     const center: [number, number, number] = [0, 3.45, 0];
 
     const mkForm = (over: Partial<FormationParams>): FormationParams => ({
@@ -1068,6 +1425,9 @@ export class Director {
       }));
       trail.tau = 0.86; trail.soft = 0.34;
       post.bloomStrength = 0.95; post.reflect = 0.68; post.ripple = 0.65;
+      if (!this.started) {
+        f.dial = { progress: (realT * 1.1) % YEAR_WEEKS_COUNT, alpha: 0.7, center: [0, 1.06], rxWorld: DIAL_RX * 0.86, ryWorld: DIAL_RY * 0.86, colors: this.dialColors, pulse: 1.0 };
+      }
       void s;
     } else if (t < 35) {
       // ACT 1 — ARTEMIS II
@@ -1155,7 +1515,7 @@ export class Director {
       const mixR = smoothstep(58.4, 62.8, t);
       formations.push(mkForm({
         layerA: SHAPE_INDEX.dust, layerB: SHAPE_INDEX.eclipseRim, mix: mixR, mixSpread: 0.45, breath: 0.014,
-        spread: 0, sizeScale: 0.8, bright: 0.12 * smoothstep(58.4, 60.4, t) * (1 - smoothstep(74.6, 78.2, t)),
+        spread: 0, sizeScale: 0.8, bright: 0.07 * smoothstep(58.4, 60.4, t) * (1 - smoothstep(74.6, 78.2, t)),
         colA: [1, 0.9, 0.74], colB: [1, 0.86, 0.62], twinkle: 0.4, glintFrac: 0.06, swirl: 0.07 * Math.sin(uu * 0.4),
       }));
       trail.tau = 0.96; trail.soft = 0.36;
@@ -1199,7 +1559,7 @@ export class Director {
       const collapse = smoothstep(126.3, 129.15, t);
       cam.y += 0.05 * smoothstep(0, 5, uu);
       cam.dist *= 1 - 0.10 * smoothstep(126.2, 129.5, t);
-      stars.intensity = 0.9 * (1 - 0.78 * smoothstep(126.4, 129.5, t));
+      stars.intensity = 0.64 * (1 - 0.78 * smoothstep(126.4, 129.5, t));
       stars.twinkle = 0.7; stars.tint = [0.78, 0.9, 1.0]; stars.tint2 = [1, 0.86, 0.68];
       stars.parallax = [this.swayX * 0.012, 0];
       const vMix = smoothstep(104.4, 108.2, t);
@@ -1215,11 +1575,11 @@ export class Director {
         bright *= 1 + 0.25 * collapse * Math.sin(uu * 9.0);
         formations.push(mkForm({
           layerA: A, layerB: B, mix, mixSpread: 0.42, breath: 0.045 * (1 - zMix) + 0.012, spread: 0.012 + 0.07 * collapse,
-          sizeScale: 1.0 + 0.12 * vMix, bright, colA: cA, colB: cB, twinkle: 0.5, glintFrac: 0.07,
+          sizeScale: 1.07 + 0.14 * vMix, bright, colA: cA, colB: cB, twinkle: 0.5, glintFrac: 0.07,
           swirl: swirl + 0.9 * collapse, collapse: collapse * 0.995, center: SINGULARITY,
         }));
       }
-      fluidGain = this.renderer.fluid.enabled ? 1.55 * (1 - smoothstep(126.6, 129.3, t) * 0.85) : 0;
+      fluidGain = this.renderer.fluid.enabled ? 1.35 * (1 - smoothstep(126.6, 129.3, t) * 0.85) : 0;
       trail.tau = lerp(0.78, 0.34, collapse); trail.soft = 0.34;
       post.bloomStrength = 0.95; post.reflect = 0.62 * (1 - 0.4 * collapse); post.saturation = 1.1;
       post.exposure = 1.0 * (1 - 0.28 * collapse);
@@ -1234,6 +1594,11 @@ export class Director {
       // ================= FINALE + FREE MODE =================
       const fcam = this.endCam();
       const freeU = Math.max(0, t - T.free);
+      const duckWin = smoothstep(149.55, 150.02, t);
+      const freeFade = 1 - smoothstep(T.free - 0.15, T.free + 1.15, t);
+      const duckMain = Math.max(duckWin * (1 - smoothstep(152.92, 153.55, t)), 1 - freeFade);
+      const duckSub = Math.max(duckWin * (1 - smoothstep(153.2, 153.9, t)), 1 - freeFade);
+      const duck = duckSub;
       stars.intensity = 0.42 + 0.52 * smoothstep(131.2, 134.5, t);
       stars.twinkle = 0.65 + 0.1 * smoothstep(T.free, T.free + 3, t);
       stars.tint = [1.0, 0.92, 0.82]; stars.tint2 = [0.82, 0.9, 1.0];
@@ -1251,7 +1616,7 @@ export class Director {
         else { this.fusion = null; fuseK = 0; }
         if (fuseK > 0) { mainA = SHAPE_INDEX.text2027; mainB = SHAPE_INDEX.heart; mainMix = fuseK; }
       }
-      const mainBright = smoothstep(131.2, 131.5, t) * (0.92 + 0.08 * Math.sin(t * 1.1)) * (1 - 0.35 * fuseK);
+      const mainBright = smoothstep(131.2, 131.5, t) * (0.92 + 0.08 * Math.sin(t * 1.1)) * (1 - 0.35 * fuseK) * (1 - 0.996 * duckMain);
       if (t >= 131.2) {
         formations.push(mkForm({
           layerA: mainA, layerB: mainB, mix: mainMix, mixSpread: 0.45,
@@ -1264,24 +1629,24 @@ export class Director {
       }
       // name layer
       {
-        const ap = smoothstep(138.2, 140.2, t);
+        const ap = smoothstep(138.05, 139.6, t);
         if (t >= 137.8) {
           formations.push(mkForm({
-            layerA: SHAPE_INDEX.dust, layerB: this.nameLayer, mix: ap, mixSpread: 0.45,
+            layerA: SHAPE_INDEX.dust, layerB: this.nameLayer, mix: ap, mixSpread: 0.34,
             breath: 0.006, spread: 0.02 + 0.55 * (1 - ap), sizeScale: 0.98,
-            bright: 0.58 * smoothstep(137.9, 138.6, t), colA: [1.0, 0.83, 0.58], colB: [1.0, 0.86, 0.68],
+            bright: 0.58 * smoothstep(137.9, 138.6, t) * (1 - 0.996 * duckSub), colA: [1.0, 0.83, 0.58], colB: [1.0, 0.86, 0.68],
             twinkle: 0.24, glintFrac: 0.04, swirl: 1.1 * (1 - ap),
           }));
         }
       }
       // blessing layer
       {
-        const ap = smoothstep(139.4, 141.2, t);
-        if (t >= 139.0) {
+        const ap = smoothstep(139.75, 141.05, t);
+        if (t >= 139.6) {
           formations.push(mkForm({
-            layerA: SHAPE_INDEX.dust, layerB: this.blessingLayer, mix: ap, mixSpread: 0.45,
+            layerA: SHAPE_INDEX.dust, layerB: this.blessingLayer, mix: ap, mixSpread: 0.32,
             breath: 0.005, spread: 0.02 + 0.5 * (1 - ap), sizeScale: 0.86,
-            bright: 0.6 * smoothstep(139.2, 139.8, t), colA: [1.0, 0.86, 0.66], colB: [1.0, 0.92, 0.82],
+            bright: 0.6 * smoothstep(139.8, 140.4, t) * (1 - 0.996 * duckSub), colA: [1.0, 0.86, 0.66], colB: [1.0, 0.92, 0.82],
             twinkle: 0.22, glintFrac: 0.03, swirl: 1.0 * (1 - ap),
           }));
         }
@@ -1292,17 +1657,21 @@ export class Director {
         if (t >= 137.2) {
           formations.push(mkForm({
             layerA: SHAPE_INDEX.ringBand, layerB: SHAPE_INDEX.ringBand, mix: 0, breath: 0.012,
-            spread: 0.0, sizeScale: 0.8, bright: 0.34 * ap * (0.86 + 0.14 * Math.sin(t * 1.3)),
+            spread: 0.0, sizeScale: 0.8, bright: 0.34 * ap * (0.86 + 0.14 * Math.sin(t * 1.3)) * (1 - 0.996 * duckMain),
             colA: [1.0, 0.8, 0.5], colB: [1.0, 0.64, 0.68], twinkle: 0.85, glintFrac: 0.08,
             swirl: 0.12 * Math.sin(t * 0.5),
           }));
         }
       }
-      photo = { alpha: smoothstep(138.8, 140.6, t), glow: 1.0 };
+      photo = { alpha: smoothstep(138.8, 140.6, t) * (1 - 0.996 * duckSub), glow: 1.0 };
+      skylineVal = smoothstep(136.4, 141.8, t) * (1 - 0.4 * (1 - smoothstep(140.0, 142.0, t)) * 0);
       trail.tau = 1.02; trail.soft = 0.34;
-      post.bloomStrength = 1.0; post.reflect = 0.84; post.saturation = 1.09;
+      post.bloomStrength = 0.88; post.reflect = 0.86; post.saturation = 1.09;
       post.fogColor = [0.55, 0.46, 0.36];
-      post.exposure = 1.0;
+      post.exposure = 0.9;
+      const preDip = smoothstep(151.96, 152.1, t) * (1 - smoothstep(152.16, 152.28, t));
+      post.exposure *= 1 - 0.5 * preDip;
+      post.bloomStrength *= 1 - 0.5 * preDip;
       post.ripple = 0.72;
       // rocket head glows etc below
       void fcam;
@@ -1328,7 +1697,7 @@ export class Director {
       post.flashColor = fc;
     }
 
-    post.bloomStrength *= 0.64;
+    post.bloomStrength *= 0.38;
     f.stars = stars;
     f.post = post;
     f.bodies = bodies;
@@ -1338,6 +1707,7 @@ export class Director {
     f.trail = trail;
     f.glows = glowsOut;
     f.photo = photo;
+    f.skyline = skylineVal;
     return f;
   }
 }

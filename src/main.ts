@@ -7,7 +7,7 @@ import { UI } from './ui/app';
 import { readGiftFromLocation, type GiftData } from './social/gift';
 import { DuoSession } from './social/duo';
 import { directSmart } from './ai/director';
-import { T } from './show/timeline';
+import { T, YEAR_DUR, legacyToGlobal } from './show/timeline';
 
 // Register the offline shell as early as possible (top-level, before any await).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
@@ -147,7 +147,7 @@ async function boot() {
     await director.setGift(gift);
     if (gift.room) ensureRoom(gift.room, gift.sender || gift.name || '我');
     ui.dismissEntry();
-    await startShow(T.finale);
+    await startShow(legacyToGlobal(T.finale));
     ui.toast('正在为你播放 TA 的专属终章', true);
   }
 
@@ -268,7 +268,8 @@ async function boot() {
     fireAt(x: number, y: number) { director.onPointerDown(x, y); },
     state() {
       return {
-        time: director.time, started: director.started, playing: director.playing, free: director.freeActive(),
+        time: director.time, globalTime: director.globalTime(), phase: director.phase, totalDuration: director.totalDuration,
+        started: director.started, playing: director.playing, free: director.freeActive(),
         fps: Math.round(fps * 10) / 10, resScale, W: renderer.W, H: renderer.H, quality,
         room: session.roomId, peerOnline: duo.peerOnline, giftName: session.gift.name || '', giftBlessing: session.gift.blessing || '',
         giftPhotos: session.gift.photos?.length || 0, hashLen: location.hash.length, photoCount: renderer.photoRing.count,

@@ -1,4 +1,7 @@
-import { CAPTIONS, T, ACTS, type CaptionCue } from '../show/timeline';
+import { CAPTIONS, T, ACTS, CHAPTERS, TOTAL_DURATION, legacyToGlobal, type CaptionCue } from '../show/timeline';
+import {
+  YEAR_WEEKS, YEAR_CATS, YEAR_DUR, YEAR_INTRO, YEAR_OUTRO_START, YEAR_WEEK_START, yearWeekAt, YEAR_MONTH_LABELS, YEAR_WEEKS_COUNT,
+} from '../show/year2026';
 import type { Director } from '../show/director';
 import type { AIResult } from '../ai/director';
 import { loadLLMConfig, saveLLMConfig } from '../ai/director';
@@ -47,6 +50,10 @@ export class UI {
   private generatedLink = '';
   private entryGift: GiftData | null = null;
   private entryIsGift = false;
+  private yearui!: HTMLElement; private yearHead!: HTMLElement; private yearOutro!: HTMLElement; private yearCard!: HTMLElement;
+  private ycWeek!: HTMLElement; private ycDate!: HTMLElement; private ycCat!: HTMLElement; private ycMonth!: HTMLElement;
+  private ycHeadline!: HTMLElement; private ycAlso!: HTMLElement;
+  private yearSheet!: HTMLElement; private curYearWeek = -1; private yearListBuilt = false;
 
   constructor(root: HTMLElement, private handlers: UIHandlers) {
     this.root = root;
@@ -75,14 +82,17 @@ export class UI {
       </div>
       <footer class="entry-foot">
         <button class="foot-link" id="btn-customize">为重要的人，定制一场专属烟花</button>
-        <div class="foot-meta">零点 · 六幕 · 双人同屏</div>
+        <div class="foot-meta">53 周 · 七幕 · 双人同屏</div>
       </footer>
     </div>
 
     <div id="hud" class="hud" hidden>
       <div class="hud-top">
         <div class="hud-brand">EPOCH <span>2027</span></div>
-        <button class="icon-btn" id="hud-sound" aria-label="开启或关闭声音">${ICON_ON}</button>
+        <div class="hud-actions">
+          <button class="icon-btn" id="hud-replay" aria-label="重播整场"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
+          <button class="icon-btn" id="hud-sound" aria-label="开启或关闭声音">${ICON_ON}</button>
+        </div>
       </div>
       <div class="hud-progress"><div class="hud-bar" id="hud-bar"></div><div class="hud-ticks" id="hud-ticks"></div></div>
       <div class="duo-chip" id="duo-chip" hidden><i></i><span>TA 同屏在线</span></div>
@@ -105,15 +115,15 @@ export class UI {
         <div class="ai-card-chips" id="ai-card-chips"></div>
       </div>
       <div class="free-bottom">
-        <div class="ai-suggest" id="ai-suggest"></div>
+        <div class="ai-suggest hidden" id="ai-suggest"></div>
         <form class="ai-bar" id="ai-form" autocomplete="off">
-          <input id="ai-input" type="text" maxlength="60" placeholder="用一句话，造一场只属于你的烟花…" enterkeyhint="send" aria-label="AI 烟花导演输入" />
+          <input id="ai-input" type="text" maxlength="60" placeholder="写一句祝福，点亮专属烟花" enterkeyhint="send" aria-label="AI 烟花导演输入" />
+          <button type="button" class="ai-gear" id="btn-ai-settings" aria-label="AI 导演设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
           <button type="submit" class="ai-send" aria-label="编排烟花">↑</button>
         </form>
         <div class="free-row">
           <button class="mini-btn" id="btn-gift-open">${CHIP_ICON} 定制 · 同屏</button>
-          <button class="mini-btn" id="btn-ai-settings">AI 导演设置</button>
-          <button class="mini-btn" id="btn-replay">重播整场</button>
+          <button class="mini-btn" id="btn-year-list">2026 周历</button>
         </div>
       </div>
     </div>
@@ -176,6 +186,38 @@ export class UI {
       </section>
     </div>
 
+    <div id="yearui" class="yearui" hidden>
+      <div class="year-head" id="year-head">
+        <div class="year-overline">2026 · 一周一周</div>
+        <div class="year-rule"></div>
+        <div class="year-title">五十三周，<br>人类共同走过的一年</div>
+        <div class="year-sub">一周一件，把 2026 的刻度逐一点亮</div>
+      </div>
+      <div class="year-card" id="year-card" hidden>
+        <div class="yc-month" id="yc-month">01</div>
+        <div class="yc-top"><span class="yc-week" id="yc-week">W01</span><span class="yc-date" id="yc-date">01.01 — 01.04</span><span class="yc-cat" id="yc-cat">科学</span></div>
+        <div class="yc-headline" id="yc-headline"></div>
+        <div class="yc-also" id="yc-also"></div>
+      </div>
+      <div class="year-outro" id="year-outro" hidden>
+        <div class="yo-overline">2026 · 53 / 53 周已点亮</div>
+        <div class="yo-title">这就是我们共同走过的 2026</div>
+        <div class="yo-sub">现在，把它点成星河</div>
+      </div>
+    </div>
+
+    <div id="year-sheet" class="sheet-wrap" hidden>
+      <div class="sheet-backdrop" data-year-close></div>
+      <section class="sheet" role="dialog" aria-modal="true" aria-label="2026 周历">
+        <div class="sheet-grip"></div>
+        <header class="sheet-head">
+          <div><div class="sheet-overline">2026 · WEEK BY WEEK</div><h2>五十三周，人类共同走过的一年</h2></div>
+          <button class="icon-btn" data-year-close aria-label="关闭">✕</button>
+        </header>
+        <div class="sheet-body"><div class="sheet-note">每周一条：按 ISO 周历整理 2026 年最受关注的科学、太空、AI、体育、文化与世界新闻；同周的其他大事列在下方。</div><div class="ylist" id="year-list"></div></div>
+      </section>
+    </div>
+
     <div id="toast" class="toast" role="status"></div>
     `;
 
@@ -183,15 +225,20 @@ export class UI {
     this.entry = $('entry'); this.hud = $('hud'); this.captionsEl = $('captions');
     this.freeui = $('freeui'); this.sheet = $('sheet'); this.aiSheet = $('ai-sheet');
     this.toastEl = $('toast'); this.chargeEl = $('charge'); this.chargeArc = $('charge-arc') as unknown as SVGCircleElement;
+    this.yearui = $('yearui'); this.yearHead = $('year-head'); this.yearOutro = $('year-outro'); this.yearCard = $('year-card');
+    this.ycWeek = $('yc-week'); this.ycDate = $('yc-date'); this.ycCat = $('yc-cat'); this.ycMonth = $('yc-month');
+    this.ycHeadline = $('yc-headline'); this.ycAlso = $('yc-also');
+    this.yearSheet = $('year-sheet');
+    this.yearSheet.querySelectorAll('[data-year-close]').forEach((el) => el.addEventListener('click', () => this.closeYearSheet()));
     this.chargeLabel = $('charge-label'); this.bar = $('hud-bar');
     this.duoChips = [$('duo-chip'), $('duo-chip-free')];
 
     // HUD ticks
     const ticksEl = $('hud-ticks');
     ticksEl.replaceChildren();
-    for (const act of ACTS) {
+    for (const act of CHAPTERS) {
       const b = document.createElement('b');
-      b.style.left = Math.min(100, (act.start / T.free) * 100) + '%';
+      b.style.left = Math.min(100, (act.start / TOTAL_DURATION) * 100) + '%';
       ticksEl.appendChild(b);
       this.ticks.push(b);
     }
@@ -221,7 +268,7 @@ export class UI {
 
     // entry actions
     $('btn-start').addEventListener('click', () => this.handleStart(0));
-    $('btn-finale').addEventListener('click', () => this.handleStart(T.finale));
+    $('btn-finale').addEventListener('click', () => this.handleStart(legacyToGlobal(T.finale)));
     $('btn-customize').addEventListener('click', () => this.openGiftSheet());
 
     // AI form
@@ -234,9 +281,12 @@ export class UI {
       void this.submitPrompt(p);
     });
     input.addEventListener('focus', () => { sug.classList.remove('hidden'); });
+    input.addEventListener('blur', () => { window.setTimeout(() => { if (!input.value.trim()) sug.classList.add('hidden'); }, 180); });
     $('btn-gift-open').addEventListener('click', () => this.openGiftSheet());
     $('btn-ai-settings').addEventListener('click', () => this.openAISettings());
-    $('btn-replay').addEventListener('click', () => { this.freeShown = false; this.freeui.classList.remove('visible'); this.freeui.hidden = true; this.handlers.onStart(0); });
+    const replay = () => { this.freeShown = false; this.freeui.classList.remove('visible'); this.freeui.hidden = true; this.curYearWeek = -1; this.handlers.onStart(0); };
+    $('hud-replay').addEventListener('click', (e) => { e.stopPropagation(); replay(); });
+    $('btn-year-list').addEventListener('click', () => this.openYearSheet());
 
     // sheet close handlers
     this.sheet.querySelectorAll('[data-close]').forEach((el) => el.addEventListener('click', () => this.closeSheet()));
@@ -307,7 +357,7 @@ export class UI {
         title.appendChild(msg);
       }
       const photoN = gift!.photos?.length || 0;
-      sub.textContent = photoN ? `一份只属于你的跨年烟花 · ${photoN} 张合照已入星环` : '一份只属于你的跨年烟花 · 约 2 分 30 秒';
+      sub.textContent = photoN ? `一份只属于你的跨年烟花 · ${photoN} 张合照已入星环` : '一份只属于你的跨年烟花 · 约 3 分 40 秒';
       if (gift!.blessing) { quote.hidden = false; quote.textContent = gift!.blessing; } else { quote.hidden = true; }
       if (gift!.sender) { from.hidden = false; from.textContent = `—— ${gift!.sender}`; } else { from.hidden = true; }
       fin.replaceChildren(document.createTextNode('直达 TA 的专属终章 '));
@@ -318,7 +368,7 @@ export class UI {
       title.appendChild(document.createTextNode('把这一年，'));
       title.appendChild(document.createElement('br'));
       title.appendChild(document.createTextNode('点成星河'));
-      sub.textContent = '六幕人类史诗 · 约 150 秒 · 建议开启声音';
+      sub.textContent = '七幕史诗 · 53 周 · 约 3 分 40 秒';
       quote.hidden = true; from.hidden = true;
       fin.replaceChildren(document.createTextNode('直达 2027 终章 '));
       const s = document.createElement('span'); s.textContent = '→'; fin.appendChild(s);
@@ -345,6 +395,8 @@ export class UI {
     this.freeui.hidden = true; this.freeui.classList.remove('visible');
     this.capKey = ''; this.capEl = null; this.captionsEl.replaceChildren();
     this.chargeEl.hidden = true;
+    this.yearui.hidden = true; this.yearCard.hidden = true; this.curYearWeek = -1;
+    this.yearHead.classList.remove('visible'); this.yearOutro.classList.remove('visible');
   }
 
   hideEntryImmediate() {
@@ -378,19 +430,33 @@ export class UI {
   // ==================== frame update ====================
   update(d: Director) {
     if (!d.started) return;
-    const t = d.time;
-    if (Math.abs(t - this.prevUpdateT) > 1.2) {
+    const g = d.globalTime();
+    if (Math.abs(g - this.prevUpdateT) > 1.5) {
       this.capKey = ''; this.capEl = null; this.captionsEl.replaceChildren();
+      this.curYearWeek = -1;
     }
-    this.prevUpdateT = t;
+    this.prevUpdateT = g;
+    const t = d.time;
     this.lastTime = t;
     if (this.hud.hidden) this.hud.hidden = false;
-    this.bar.style.width = Math.min(100, (t / T.free) * 100) + '%';
-    for (let i = 0; i < ACTS.length; i++) {
-      const done = t >= ACTS[i].start;
-      this.ticks[i]?.classList.toggle('done', done);
+    this.bar.style.width = Math.min(100, (g / TOTAL_DURATION) * 100) + '%';
+    for (let i = 0; i < CHAPTERS.length; i++) {
+      this.ticks[i]?.classList.toggle('done', g >= CHAPTERS[i].start);
     }
-    // captions
+    if (d.phase === 'year') {
+      if (this.yearui.hidden) { this.yearui.hidden = false; this.yearOutro.hidden = false; }
+      this.yearHead.classList.toggle('visible', t < YEAR_INTRO - 0.35);
+      this.yearOutro.classList.toggle('visible', t >= YEAR_OUTRO_START - 0.05 && t < YEAR_DUR - 0.25);
+      this.updateYearCard(t);
+      if (this.freeShown) { this.freeShown = false; this.freeui.classList.remove('visible'); this.freeui.hidden = true; }
+      this.updateCaption(undefined, t);
+      return;
+    }
+    if (!this.yearui.hidden) {
+      this.yearui.hidden = true; this.yearCard.hidden = true;
+      this.yearHead.classList.remove('visible'); this.yearOutro.classList.remove('visible');
+    }
+    // captions (legacy clock)
     const c: CaptionCue | undefined = t < T.free + 0.1 ? CAPTIONS.find((x) => t >= x.start && t < x.end) : undefined;
     this.updateCaption(c, t);
     // free UI
@@ -407,6 +473,64 @@ export class UI {
         window.setTimeout(() => { if (!this.freeShown) this.freeui.hidden = true; }, 700);
       }
     }
+  }
+
+  private updateYearCard(t: number) {
+    const inCard = t >= YEAR_INTRO - 0.02 && t < YEAR_OUTRO_START - 0.05;
+    if (!inCard) { this.yearCard.hidden = true; return; }
+    this.yearCard.hidden = false;
+    const idx = yearWeekAt(t);
+    if (idx === this.curYearWeek) return;
+    this.curYearWeek = idx;
+    const w = YEAR_WEEKS[idx];
+    const cat = YEAR_CATS[w.category];
+    this.ycWeek.textContent = 'W' + String(w.week).padStart(2, '0');
+    this.ycDate.textContent = w.start + ' — ' + w.end;
+    this.ycCat.textContent = cat.label;
+    this.ycCat.style.color = cat.colors[0];
+    this.ycCat.style.borderColor = cat.colors[0] + '66';
+    this.ycMonth.textContent = String(w.month).padStart(2, '0');
+    this.ycHeadline.textContent = w.headline;
+    this.ycAlso.textContent = w.also || '';
+    this.yearCard.classList.remove('swap');
+    void this.yearCard.offsetWidth;
+    this.yearCard.classList.add('swap');
+  }
+
+  private buildYearList() {
+    if (this.yearListBuilt) return;
+    this.yearListBuilt = true;
+    const wrap = this.root.querySelector('#year-list') as HTMLElement;
+    let lastMonth = 0;
+    for (const w of YEAR_WEEKS) {
+      if (w.month !== lastMonth) {
+        lastMonth = w.month;
+        const h = document.createElement('div'); h.className = 'ymonth';
+        h.textContent = String(w.month).padStart(2, '0') + ' · ' + YEAR_MONTH_LABELS[w.month - 1];
+        wrap.appendChild(h);
+      }
+      const row = document.createElement('div');
+      row.className = 'yrow' + (w.major ? ' major' : '');
+      const a = document.createElement('span'); a.className = 'yw'; a.textContent = 'W' + String(w.week).padStart(2, '0');
+      const b = document.createElement('span'); b.className = 'yd'; b.textContent = w.start + '—' + w.end;
+      const c = document.createElement('span'); c.className = 'yh'; c.textContent = w.headline;
+      const cat = document.createElement('span'); cat.className = 'cat'; cat.textContent = YEAR_CATS[w.category].label;
+      cat.style.color = YEAR_CATS[w.category].colors[0];
+      c.appendChild(cat);
+      row.append(a, b, c);
+      if (w.also) { const d = document.createElement('span'); d.className = 'ya'; d.textContent = w.also; row.appendChild(d); }
+      wrap.appendChild(row);
+    }
+  }
+  private openYearSheet() {
+    this.buildYearList();
+    this.yearSheet.hidden = false;
+    const s = this.yearSheet;
+    requestAnimationFrame(() => s.classList.add('open'));
+  }
+  private closeYearSheet() {
+    this.yearSheet.classList.remove('open');
+    window.setTimeout(() => { this.yearSheet.hidden = true; (document.activeElement as HTMLElement | null)?.blur?.(); }, 380);
   }
 
   private updateCaption(c: CaptionCue | undefined, t: number) {

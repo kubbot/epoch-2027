@@ -46,7 +46,7 @@ void main() {
     return;
   }
   float pxPerUnit = u_viewport.y * 0.5 * u_projY / clip.w;
-  float sizeWorld = a1.z * u_sizeScale * (0.72 + 0.5 * smoothstep(0.0, 0.06, t)) * (1.0 - 0.4 * smoothstep(0.55, 1.0, t));
+  float sizeWorld = a1.z * u_sizeScale * (0.9 + 0.6 * smoothstep(0.0, 0.035, t)) * (1.0 - 0.58 * smoothstep(0.28, 1.0, t));
   float basePx = clamp(sizeWorld * pxPerUnit, 1.15, 42.0);
   float stretchWorld = a3.w * u_stretchScale;
   vec2 sp = clip.xy / clip.w * 0.5 * u_viewport;

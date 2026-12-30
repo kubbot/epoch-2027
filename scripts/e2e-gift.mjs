@@ -29,10 +29,10 @@ console.log('state after gen', JSON.stringify(await page.evaluate(() => window._
 await page.click('#btn-preview');
 await page.waitForTimeout(1200);
 console.log('state after preview', JSON.stringify(await page.evaluate(() => window.__ember.state())));
-await page.evaluate(() => window.__ember.seek(141.4));
+await page.evaluate(() => window.__ember.seek(window.__ember.director.totalDuration - 144 + 141.4 - 10));
 await page.waitForTimeout(900);
 await page.screenshot({ path: out + '/gift_finale_141.png' });
-await page.evaluate(() => window.__ember.seek(150.0));
+await page.evaluate(() => window.__ember.seek(window.__ember.director.totalDuration - 144 + 150.0 - 10));
 await page.waitForTimeout(900);
 await page.screenshot({ path: out + '/gift_finale_150.png' });
 console.log('photoCount', await page.evaluate(() => window.__ember.renderer.photoRing.count));

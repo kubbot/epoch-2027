@@ -131,9 +131,12 @@ export function buildShapeLayers(): Float32Array[] {
 
   // 4 eclipseRim — ring of light hugging the eclipse disc
   layers.push(make(105, (i, rnd, o, idx) => {
-    const a = rnd() * Math.PI * 2;
-    const halo = rnd() < 0.16;
-    const R = ECLIPSE.R * (halo ? 1.07 + Math.pow(rnd(), 1.6) * 0.17 : 1.015 + gauss(rnd) * 0.012);
+    let a = rnd() * Math.PI * 2;
+    // uneven density: bunches into 4–5 streamers instead of a perfectly even lace ring
+    a += 0.30 * Math.sin(a * 5.0 + 0.7) + 0.14 * Math.sin(a * 2.0 + 2.1);
+    const streak = Math.pow(0.5 + 0.5 * Math.sin(a * 5.0 + 0.7), 2.0);
+    const halo = rnd() < 0.06 + 0.2 * streak;
+    const R = ECLIPSE.R * (halo ? 1.07 + Math.pow(rnd(), 1.5) * (0.1 + 0.22 * streak) : 1.015 + gauss(rnd) * 0.012);
     put(o, idx, ECLIPSE.cx + Math.cos(a) * R, ECLIPSE.cy + Math.sin(a) * R, gauss(rnd) * 0.03);
   }));
 
@@ -163,19 +166,27 @@ export function buildShapeLayers(): Float32Array[] {
     const mode = rnd();
     const nodeIdx = Math.floor(rnd() * zeroHeights.length);
     const ny = zeroHeights[nodeIdx];
-    if (mode < 0.70) {
+    if (mode < 0.60) {
       // orbs of light at each zero
       const u = rnd() * Math.PI * 2, c = rnd() * 2 - 1, s = Math.sqrt(Math.max(0, 1 - c * c));
       const r = 0.046 * Math.pow(rnd(), 0.5);
       put(o, idx, s * Math.cos(u) * r, ny + c * r, s * Math.sin(u) * r * 0.8);
-    } else if (mode < 0.84) {
-      // horizontal constellation ticks alternating sides
+    } else if (mode < 0.70) {
+      // short horizontal constellation ticks
       const dir = nodeIdx % 2 === 0 ? 1 : -1;
       const len = 0.1 + (1 - nodeIdx / zeroHeights.length) * 0.2;
       put(o, idx, dir * rnd() * len + gauss(rnd) * 0.008, ny + gauss(rnd) * 0.012, gauss(rnd) * 0.02);
+    } else if (mode < 0.985) {
+      // woven zero lattice: two crossing strands between adjacent zeros
+      const k = Math.min(zeroHeights.length - 2, Math.floor(rnd() * (zeroHeights.length - 1)));
+      const y0 = zeroHeights[k], y1 = zeroHeights[k + 1];
+      const t = rnd();
+      const strand = i % 2 === 0 ? 1 : -1;
+      const amp = 0.24 * Math.sin(t * Math.PI) * (0.85 + 0.15 * Math.sin(k * 1.7));
+      put(o, idx, strand * amp + gauss(rnd) * 0.022, y0 + (y1 - y0) * t + gauss(rnd) * 0.012, gauss(rnd) * 0.025);
     } else {
-      // the critical line itself (soft mist)
-      put(o, idx, gauss(rnd) * 0.03, 1.1 + rnd() * 4.45, gauss(rnd) * 0.02);
+      // faint critical line
+      put(o, idx, gauss(rnd) * 0.026, 1.1 + rnd() * 4.45, gauss(rnd) * 0.02);
     }
   }));
 

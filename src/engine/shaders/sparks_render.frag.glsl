@@ -24,7 +24,7 @@ void main() {
 
   vec3 ember = vec3(1.0, 0.25, 0.05);
   vec3 base = mix(ember, vTint, smoothstep(0.05, 0.55, temp));
-  float lum = 0.24 + 1.15 * pow(temp, 1.3);
+  float lum = 0.22 + 1.02 * pow(temp, 1.35);
   float flick = mix(0.55 + 0.45 * sin(u_time * (22.0 + vSeed * 44.0) + vSeed * 91.0), 1.0, smoothstep(0.12, 0.6, temp));
   float fadeOut = 1.0 - smoothstep(0.70, 1.0, vT);
   float birth = smoothstep(0.0, 0.015, vT);
