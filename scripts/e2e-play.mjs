@@ -11,6 +11,8 @@ const hook = (p, tag) => {
 };
 
 // ---------- Flow A: free mode interactions ----------
+// Rehearse with the browser's local BroadcastChannel on an isolated run.
+if (process.env.LOCAL_DUO) await ctx.routeWebSocket(/^wss:/, ws => ws.close());
 const page = await ctx.newPage();
 hook(page, 'A');
 await page.goto('http://127.0.0.1:5273/?q=high&auto=1&t=212.74', { waitUntil: 'load', timeout: 60000 });

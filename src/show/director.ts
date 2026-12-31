@@ -83,7 +83,7 @@ export class Director {
   private gift: GiftData = {};
   private nameLayer = SHAPE_INDEX.name;
   private blessingLayer = SHAPE_INDEX.blessing;
-  private hasPhotos = false;
+  private longBlessing = false;
   hooks: DirectorHooks = {};
   private lastDtReal = 0.016;
   private swayX = 0; private swayTarget = 0;
@@ -346,7 +346,7 @@ export class Director {
     }
     const photos = this.gift.photos ?? [];
     await this.renderer.photoRing.setPhotos(photos);
-    this.hasPhotos = this.renderer.photoRing.count > 0;
+    this.longBlessing = bl.length > 30;
   }
 
   setHooks(h: DirectorHooks) { this.hooks = h; }
@@ -804,6 +804,9 @@ export class Director {
     this.playing = true;
     this.paused = false;
     this.showStartOffset = g;
+    // Do not attach transport changes to an autoplay promise: it may settle
+    // after a replay, a seek, or even a transition to another chapter.
+    void this.audio.unlock();
     if (g < YEAR_DUR) {
       this.phase = 'year';
       this.time = g;
@@ -811,8 +814,7 @@ export class Director {
       let lo = 0, hi = this.yearCues.length;
       while (lo < hi) { const m = (lo + hi) >> 1; if (this.yearCues[m].t < g - 1e-4) lo = m + 1; else hi = m; }
       this.yearCueCursor = lo;
-      await this.audio.unlock();
-      this.audio.startYearScore(g);
+      if (!this.audio.ctx || this.audio.ctx.state === 'running') this.audio.startYearScore(g);
       return;
     }
     this.phase = 'main';
@@ -823,8 +825,7 @@ export class Director {
     let lo = 0, hi = this.cues.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (this.cues[m].t < legacyStart - 1e-4) lo = m + 1; else hi = m; }
     this.cueCursor = lo;
-    await this.audio.unlock();
-    this.audio.startScore(legacyStart);
+    if (!this.audio.ctx || this.audio.ctx.state === 'running') this.audio.startScore(legacyStart);
     if (legacyStart >= T.free - 0.05) this.enterFreeMode();
   }
 
@@ -943,7 +944,17 @@ export class Director {
     if (!this.started || !this.playing || this.paused) return;
     // Audio is scheduled in absolute seconds. Slow motion affects particles
     // only: the score, shutters, captions and apex cues share one clock.
-    const score = this.audio.scoreTime(this.phase);
+    let score = this.audio.scoreTime(this.phase);
+    // A blocked or interrupted AudioContext may join an already moving
+    // visual clock. Schedule only the remaining music at the current frame.
+    if (this.audio.ctx?.state === 'running' && (score === null || this.time - score > 0.21)) {
+      if (this.phase === 'year') this.audio.startYearScore(this.time, 0);
+      else {
+        this.audio.startScore(this.time, 0);
+        if (this.time >= T.free) this.audio.startFreeMusic();
+      }
+      score = this.audio.scoreTime(this.phase);
+    }
     dtReal = score === null ? dtReal : Math.max(0, score - this.time);
     if (dtReal === 0) return;
     if (this.phase === 'year') { this.stepYear(dtReal); return; }
@@ -1414,7 +1425,7 @@ export class Director {
       trail.tau = 0.86; trail.soft = 0.34;
       post.bloomStrength = 0.95; post.reflect = 0.68; post.ripple = 0.65;
       if (!this.started) {
-        const hasGift = !!(this.gift.name || this.gift.blessing || this.hasPhotos);
+        const hasGift = !!(this.gift.name || this.gift.blessing || this.renderer.photoRing.count);
         const halfH = cam.dist * this.tanHalfFov(cam.fov);
         const radius = Math.min(1.57, halfH * (hasGift ? .27 : .398));
         post.bloomStrength = .46;
@@ -1657,6 +1668,9 @@ export class Director {
           ...e, age: t - e.time, power: e.power * Math.exp((e.time - t) * 1.28),
         })).sort((a, b) => b.power - a.power).slice(0, 5),
         dusk: smoothstep(153, 158, t),
+        // Leave the crown below the last line of a long dedication.
+        letter: this.longBlessing
+          ? smoothstep(136.3, 139.2, t) * (1 - smoothstep(145.3, 147.1, t)) : 0,
       };
       trail.tau = 0.37; trail.soft = 0.076;
       sparkOpts = { sizeScale: 1.06, stretchScale: 1.24, gain: 1.27 };

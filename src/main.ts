@@ -70,7 +70,8 @@ async function boot() {
   const ui = new UI(document.getElementById('ui')!, {
     onStart: (startAt) => { void startShow(startAt); },
     onMuteToggle: () => {
-      session.muted = !session.muted;
+      const waitingForGesture = director.playing && audio.ctx?.state === 'suspended';
+      session.muted = waitingForGesture ? false : !session.muted;
       void audio.unlock();
       audio.setMuted(session.muted);
       return session.muted;

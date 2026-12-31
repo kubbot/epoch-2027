@@ -4,6 +4,8 @@ const out = process.env.DEV_ARTIFACT_DIR || '.shots';
 fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+// Rehearse with the browser's local BroadcastChannel on an isolated run.
+if (process.env.LOCAL_DUO) await ctx.routeWebSocket(/^wss:/, ws => ws.close());
 const page = await ctx.newPage();
 const logs = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`); });

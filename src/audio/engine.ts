@@ -22,6 +22,7 @@ export class AudioEngine {
   private voices = new Set<AudioScheduledSourceNode>();
   private random = mulberry32(2027);
   private scoreActive = false;
+  private desiredRunning = false;
   private stateChange: Promise<void> | null = null;
   private popWindow = -1;
   private popCount = 0;
@@ -38,6 +39,7 @@ export class AudioEngine {
   init() {
     if (this.ctx) return;
     const AC: typeof AudioContext = (window as unknown as { AudioContext: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
     const ctx = new AC({ latencyHint: 'interactive' });
     this.ctx = ctx;
     this.buildGraph();
@@ -128,16 +130,20 @@ export class AudioEngine {
   // A short hold can end before suspend() resolves. Check the actual state
   // *after* the preceding command, or a quick release can strand the score.
   private setRunning(running: boolean) {
+    this.desiredRunning = running;
     const ctx = this.ctx;
     if (!ctx) return Promise.resolve();
     const apply = async () => {
-      if (ctx.state === 'closed') return;
+      if (running !== this.desiredRunning || ctx.state === 'closed') return;
       try {
         if (running && ctx.state !== 'running') await ctx.resume();
         if (!running && ctx.state === 'running') await ctx.suspend();
       } catch { /* Visual playback remains available if audio is blocked. */ }
     };
-    const next = this.stateChange ? this.stateChange.then(apply) : apply();
+    // Autoplay may leave the first resume() pending until a gesture.
+    // Retry in the gesture itself, without queuing behind that promise.
+    const retry = running && ctx.state === 'suspended';
+    const next = this.stateChange && !retry ? this.stateChange.then(apply) : apply();
     this.stateChange = next;
     return next.finally(() => {
       if (this.stateChange === next) this.stateChange = null;
@@ -550,12 +556,12 @@ export class AudioEngine {
   }
 
   /** Start the 2026 week-by-week chapter and queue the main show (from Act 1) to begin seamlessly when it ends. */
-  startYearScore(offset = 0) {
+  startYearScore(offset = 0, lead = 0.16) {
     if (!this.ctx) return;
     this.stopAll();
     this.scoreActive = true;
     this.random = mulberry32(2026);
-    this.yearBase = this.ctx.currentTime + 0.16 - offset;
+    this.yearBase = this.ctx.currentTime + lead - offset;
     this.yearEndCtx = this.yearBase + YEAR_DUR;
     this.scheduleYearScore(this.yearBase, offset);
     // legacy Act 1 starts at t=10 exactly at yearEndCtx
@@ -662,12 +668,12 @@ export class AudioEngine {
     }
   }
 
-  startScore(offset = 0) {
+  startScore(offset = 0, lead = 0.14) {
     if (!this.ctx) return;
     this.stopAll();
     this.scoreActive = true;
     this.random = mulberry32(2026);
-    this.showBase = this.ctx.currentTime + 0.14 - offset;
+    this.showBase = this.ctx.currentTime + lead - offset;
     this.scheduleScore(this.showBase, offset);
     this.startQueue();
   }

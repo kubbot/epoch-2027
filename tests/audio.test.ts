@@ -91,6 +91,33 @@ describe('audio clock', () => {
     expect(clock.state).toBe('running');
   });
 
+  it('retries a blocked autoplay resume in the next user gesture', async () => {
+    const { engine, clock } = transport();
+    clock.state = 'suspended';
+    const resume = vi.fn().mockImplementationOnce(() => new Promise(() => {}))
+      .mockImplementationOnce(async () => { clock.state = 'running'; });
+    clock.resume = resume;
+    void engine.unlock();
+    const gesture = engine.unlock();
+    expect(resume).toHaveBeenCalledTimes(2);
+    await gesture;
+    expect(clock.state).toBe('running');
+  });
+
+  it('drops a stale pause queued behind a blocked autoplay after release', async () => {
+    const { engine, clock } = transport();
+    clock.state = 'suspended';
+    let finish!: () => void;
+    clock.resume = vi.fn().mockImplementationOnce(() => new Promise<void>(r => { finish = r; }))
+      .mockImplementationOnce(async () => { clock.state = 'running'; });
+    const pending = engine.unlock();
+    const hold = engine.pause();
+    await engine.resume();
+    finish();
+    await Promise.all([hold, pending]);
+    expect(clock.state).toBe('running');
+  });
+
   it('falls back without audio, then follows suspend and resume without a jump', async () => {
     expect(new AudioEngine().scoreTime('year')).toBeNull();
     const { engine, clock } = transport();

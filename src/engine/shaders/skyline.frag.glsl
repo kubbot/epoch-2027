@@ -2,7 +2,7 @@
 precision highp float;
 in vec2 vUv;
 out vec4 o;
-uniform float u_horizon, u_aspect, u_time, u_intensity, u_height, u_dusk;
+uniform float u_horizon, u_aspect, u_time, u_intensity, u_height, u_dusk, u_letter;
 uniform vec3 u_ports[3];  // roof x, roof y, launch energy
 uniform vec4 u_bursts[5]; // x, y, attenuated energy, age
 uniform vec3 u_hues[5];
@@ -125,6 +125,9 @@ void main() {
     city+=flash*exp(-abs(d.y)*.98)*(.04+.18*cloud);
     spill+=flash*.71;
   }
+  // Keep the docks fixed while the tall skyline recedes for three lines.
+  p.y += .51*u_letter*max(0.,y-.56);
+  y=p.y;
   if(y<3.95) {
     // Shafts are seen through haze, behind the near towers.
     for(int i=0;i<2;i++) {

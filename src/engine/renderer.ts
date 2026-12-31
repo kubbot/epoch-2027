@@ -72,6 +72,7 @@ export interface FrameState {
     ignition: number[];
     lights: { x: number; y: number; color: number[]; power: number; age: number }[];
     dusk: number;
+    letter: number;
   };
 }
 
@@ -339,6 +340,7 @@ export class Renderer {
       this.progSkyline.f('u_time', frame.time);
       this.progSkyline.f('u_intensity', frame.skyline);
       this.progSkyline.f('u_height', 2 * halfH);
+      this.progSkyline.f('u_letter', frame.harbour?.letter ?? 0);
       this.progSkyline.f('u_dusk', frame.harbour?.dusk ?? 0);
       PORTS.forEach(([x, y], i) => {
         const age = frame.time - (frame.harbour?.ignition[i] ?? -100);
