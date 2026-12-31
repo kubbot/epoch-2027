@@ -1,3 +1,4 @@
+import { Scenery } from './scenery';
 import { PORTS } from '../show/harbour';
 import { ShaderProgram, createTarget, destroyTarget, type RenderTarget } from './gl';
 import { mat4LookAt, mat4Multiply, mat4Perspective, hexToLinear } from './math';
@@ -54,6 +55,7 @@ export interface PostState {
 }
 
 export interface FrameState {
+  filmTime?: number;
   time: number;
   realDtSafe: number;
   cam: { x: number; y: number; dist: number; fov: number };
@@ -104,6 +106,7 @@ export function defaultFrame(): FrameState {
 }
 
 export class Renderer {
+  readonly scenery: Scenery;
   readonly gl: WebGL2RenderingContext;
   readonly quality: Quality;
   readonly sparks: SparkSystem;
@@ -145,6 +148,7 @@ export class Renderer {
     if (!floatOk) throw new Error('float-fbo-unavailable');
     gl.getExtension('OES_texture_float_linear');
     const preset = QUALITY_PRESETS[quality];
+    this.scenery = new Scenery(gl);
     this.fsVao = gl.createVertexArray()!;
     // corner quad VAO for glows
     this.cornerVao = gl.createVertexArray()!;
@@ -510,6 +514,7 @@ export class Renderer {
     this.progComp.tex('u_world', 0, this.world.tex);
     this.progComp.tex('u_bloom', 1, b0.tex);
     this.progComp.tex('u_bloom2', 2, c0.tex);
+    this.scenery.apply(this.progComp, frame.filmTime ?? -1, frame.time, aspect);
     this.progComp.f('u_time', frame.time);
     this.progComp.f('u_horizon', Math.min(0.85, Math.max(0.02, this.horizonUv)));
     this.progComp.f('u_aspect', aspect);

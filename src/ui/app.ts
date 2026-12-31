@@ -118,6 +118,7 @@ export class UI {
       <h2>给人类的回信</h2>
       <nav id="chapter-list" aria-label="从这一幕开始"></nav>
       <button id="play-free">去海港放烟花 <span>↗</span></button>
+      <a href="./photography.html" id="photo-credits" target="_blank" rel="noopener">摄影与创作人员 ↗</a>
     </dialog>
     <div id="captions" class="captions" aria-live="polite"></div>
 
@@ -215,13 +216,14 @@ export class UI {
         <div class="year-sub">JARVIS　 /　 CUBXXW</div>
       </div>
       <div class="year-card" id="year-card" hidden>
-        <div class="month-date" id="month-date"></div>
-        <div class="month-figure">
-          <div class="month-number" id="month-number"></div>
-          <div class="month-unit" id="month-unit"></div>
-        </div>
         <div class="month-caption">
+          <div class="month-figure">
+            <div class="month-number" id="month-number"></div>
+            <div class="month-unit" id="month-unit"></div>
+            <div class="month-date" id="month-date"></div>
+          </div>
           <div class="month-title" id="month-title"></div>
+          <div class="month-brief" id="month-brief"></div>
           <div class="month-detail" id="month-detail"></div>
           <div class="month-extra" id="month-extra"></div>
         </div>
@@ -528,8 +530,8 @@ export class UI {
       this.yearDirector = d;
       this.yearHead.hidden = t >= YEAR_INTRO;
       if (!this.yearHead.hidden) {
-        this.yearHead.style.opacity = String(Math.min(1, t / .21, (YEAR_INTRO - t) / .26));
-        this.yearHead.style.setProperty('--focus', String(1.18 - .18 * (1 - Math.exp(-t * 4))));
+        this.yearHead.style.opacity = String(Math.max(0, Math.min(1, (t-.48) / .48, (YEAR_INTRO - t-.3) / .48)));
+
       }
       this.yearOutro.hidden = t < YEAR_OUTRO_START;
       if (!this.yearOutro.hidden) this.yearOutro.style.opacity = String(Math.min(1, (t - YEAR_OUTRO_START) / .34, (YEAR_DUR - t) / .56));
@@ -614,7 +616,22 @@ export class UI {
       this.curMonth = idx;
       const m = MONTHS[idx];
       const names = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-      this.monthDate.textContent = names[idx] + '   /   ' + (idx + 1) + ' 月';
+      this.monthDate.textContent = names[idx] + '  ' + m.date.slice(3);
+      this.yearCard.dataset.month = String(idx+1);
+      this.root.querySelector('#month-brief')!.textContent = [
+        '空间站首次医疗撤离，四人一同回家。',
+        '谷爱凌参加两届冬奥，三金三银。',
+        '反物质第一次坐卡车，跑了八公里。',
+        '马拉松首次在正式比赛跑进两小时。',
+        '从 24 岁到 56 岁，他一次次爬上珠峰。',
+        '这一届世界杯，第一次由三国合办。',
+        '隔了十六年，西班牙再次捧杯。',
+        '日全食，让白昼停了两分十八秒。',
+        'AI 给出千禧难题的证明，尚待审阅。',
+        '明年，我们将告别有闰秒的一分钟。',
+        '旅行者一号发来信号，地球隔天才收到。',
+        '盖亚用这些观测，画出了银河系。',
+      ][idx];
       this.monthNumber.textContent = m.hero;
       this.monthNumber.dataset.width = m.hero.includes(':') ? 'clock' : m.hero.length > 2 ? 'wide' : 'normal';
       this.monthUnit.textContent = idx === 3 ? '马拉松' : m.unit;
@@ -626,14 +643,15 @@ export class UI {
     }
     // Animate against the score so a held page, a seek and a film export agree.
     const u = elapsed - idx * MONTH_SPAN;
-    const fade = (delay: number, length: number) => Math.max(0, Math.min(1, (u - delay) / length, (MONTH_SPAN - u) / .24));
-    const reduced = this.reduceMotion;
+    // Allow the eye to follow each shell before the small lower third arrives.
+    const onset = idx === 4 ? 1.82 : .78;
+    const up = Math.max(0, Math.min(1, (u - onset) / .52));
+    const out = Math.max(0, Math.min(1, (MONTH_SPAN - .62 - u) / .56));
     const style = this.yearCard.style;
-    style.setProperty('--hero-in', String(fade(0, .19)));
-    style.setProperty('--line-in', String(fade(.12, .29)));
-    style.setProperty('--detail-in', String(fade(.36, .32)));
-    style.setProperty('--focus', String(reduced ? 1 : .965 + .27 * Math.exp(-u * 6) + .011 * u));
-    style.setProperty('--rise', (reduced ? 0 : 12 * Math.exp(-u * 4)) + 'px');
+    style.setProperty('--hero-in', String(Math.min(up,out)));
+    style.setProperty('--line-in', String(Math.min(Math.max(0,up*1.4-.4),out)));
+    style.setProperty('--rise', (this.reduceMotion ? 0 : 7 * (1-up)*(1-up)) + 'px');
+
   }
 
   private buildYearList() {
@@ -700,7 +718,9 @@ export class UI {
       this.capEl = el; this.capStart = c.start; this.capEnd = c.end;
     }
     if (this.capEl) {
-      const fade = Math.max(0, Math.min(1, (t - this.capStart) / .24, (this.capEnd - t) / .22));
+      const dwell = c.sub ? 5.15 : 3.95;
+      const cut = Math.min(this.capEnd-.18, this.capStart+dwell);
+      const fade = Math.max(0, Math.min(1, (t - this.capStart-.08) / .35, (cut - t) / .42));
       this.capEl.classList.toggle('visible', fade > .02);
       this.capEl.style.opacity = String(fade);
       this.capEl.style.transform = this.reduceMotion ? 'none' : 'translateY(' + (8 * (1 - fade)) + 'px)';

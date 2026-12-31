@@ -1,3 +1,4 @@
+import { CLIMB } from './locations';
 import { harbourScore, PORTS, nearestPort } from './harbour';
 import {
   Renderer, defaultPost, defaultFrame,
@@ -364,6 +365,7 @@ export class Director {
   private buildYearFrame(): FrameState {
     const t = this.time;
     const f = defaultFrame();
+    f.filmTime = t;
     f.time = t; f.realDtSafe = this.lastDtReal;
     // Keep the fireworks centred at 43% of the frame on every screen.
     // One world unit projects to min(100vw / 4.1, 100vh / 7.4) / .985.
@@ -391,25 +393,13 @@ export class Director {
     const p = intro ? clamp((t - .2) / 2.68, 0, 1) * YEAR_WEEKS_COUNT
       : clamp((t - YEAR_INTRO) / WEEK_DUR, 0, YEAR_WEEKS_COUNT);
     const week = Math.floor(p) + 1;
-    const age = t - YEAR_WEEK_START(week - 1);
     const fade = smoothstep(.08, .52, t) * (1 - smoothstep(1.84, 2.51, coda));
     const ruler = !intro && week === 47;
     f.dial = {
-      progress: p, alpha: fade, center: [DIAL_CX, DIAL_CY], rxWorld: DIAL_RX, ryWorld: DIAL_RY,
+      progress: p, alpha: coda > 0 ? fade : 0, center: [DIAL_CX, DIAL_CY], rxWorld: DIAL_RX, ryWorld: DIAL_RY,
       colors: this.dialColors, pulse: intro || coda > 0 ? .93 : .58,
       gather: clamp(coda / 2, 0, 1), lightDay: -1,
     };
-    if (!intro && (week === 14 || week === 15)) {
-      // The launch crosses a bright limb, then slips behind the far side.
-      const k = clamp((age + (week === 14 ? 0 : WEEK_DUR)) / (2 * WEEK_DUR), 0, 1);
-      f.bodies.moon = { world: [this.upperSkyX(), DIAL_CY + 1.48], radius: .54 + .09 * k,
-        light: [-.74, .48, -.47 + k * .72], earthshine: .85,
-        intensity: smoothstep(0, .08, k) * (1 - smoothstep(.86, 1, k)) };
-    }
-    if (!intro && week === 33) {
-      f.bodies.eclipse = { world: [this.upperSkyX(), DIAL_CY + 1.48], radius: .46,
-        corona: .63 * smoothstep(.03, .28, age), diamond: 1 - smoothstep(.24, .86, age), tintShift: .28 };
-    }
     f.stars = stars; f.post = post;
     f.trail = { tau: ruler ? .24 : .43, soft: .11, drift: [0, 0] };
     f.sparkOpts = { sizeScale: 1.06, stretchScale: 1.19, gain: 1.19 };
@@ -559,6 +549,9 @@ export class Director {
 
   private playSfx(name: string, opts: { size?: number; pan?: number; duration?: number; pitch?: number } = {}) {
     if (this.fastForward) return;
+    // The icefall is a breath between salvos. Only the voice and orchestra
+    // continue until the first launch leading into the Singapore skyline.
+    if (this.phase === 'year' && this.time >= CLIMB - .5 && this.time < CLIMB + MONTH_SPAN - .74) return;
     this.audio.sfx(name, opts);
   }
   private haptic(pattern: number | number[]) {
@@ -1543,6 +1536,7 @@ export class Director {
     const t = this.time;
     const realT = this.started ? t : (performance.now() / 1000) % 120;
     const f = defaultFrame();
+    f.filmTime = this.started ? this.globalTime() : -1;
     f.time = this.started ? t : realT;
     f.realDtSafe = this.lastDtReal;
     const u = actIndexAt(t);

@@ -3,6 +3,10 @@ precision highp float;
 in vec2 vUv;
 out vec4 o;
 uniform sampler2D u_world;
+uniform sampler2D u_view;
+uniform vec4 u_lens;     // centre and visible span of the photograph
+uniform vec4 u_location; // subject, shoreline, live fireworks, dolly distance
+uniform float u_mix;
 uniform sampler2D u_bloom;
 uniform sampler2D u_bloom2;
 uniform float u_time;
@@ -42,6 +46,62 @@ vec3 mirrorAt(vec2 uv) {
   vec3 w = texture(u_world, uv).rgb;
   vec3 b = texture(u_bloom, uv).rgb + texture(u_bloom2, uv).rgb * 0.4;
   return w + b * u_bloomStrength;
+}
+
+// A little spindrift across the lens. Size, velocity and defocus vary by depth.
+float spindrift(vec2 p, float depth) {
+  vec2 cell = p * vec2(u_aspect,1.) * (54. - 31.*depth);
+  cell += u_time * vec2(3.7+depth*4.,-1.9-depth*2.1);
+  vec2 tile = floor(cell);
+  vec2 v = fract(cell) - .12 - .76*vec2(hash21(tile),hash21(tile+12.9));
+  v.x += .11*sin(u_time*2.7+hash21(tile)*12.);
+  v.y += v.x*.35;
+  return smoothstep(.83,.998,hash21(tile-8.1))*
+    (1.-smoothstep(.015,.075+depth*.095,length(v*vec2(.69,1.5))));
+}
+
+vec3 exposeView(vec2 uv, vec3 sky) {
+  vec2 screen = vec2(uv.x,1.-uv.y);
+  float kind = u_location.x;
+  float p = u_location.w;
+  vec2 lens = u_lens.xy+(screen-.5)*u_lens.zw;
+  if (kind > 1.5) {
+    // Parallax at the lip of the crevasse and the near right snowfield.
+    float nearRock = smoothstep(.53,1.,lens.y) * smoothstep(.3,.94,lens.x);
+    lens += vec2(.024,-.032) * nearRock * (p-.5);
+    vec3 rock = texture(u_view,lens).rgb;
+    if (kind > 2.5 && lens.y < .0) {
+      float height = clamp(-lens.y*5.,0.,1.);
+      rock = mix(rock,vec3(.047,.116,.235), height*.84);
+    }
+    rock = pow(rock, vec3(1.07,1.03,1.00))*vec3(.99,1.03,1.06);
+    float sun = smoothstep(.65,1.,p) * (kind-2.);
+    float mist = 1. - smoothstep(.0,.65,length((lens-vec2(.36,.055))*vec2(1.55,1.)));
+    rock += vec3(.26,.178,.117)*sun*mist*mist;
+    rock += vec3(.72,.85,.96)*(.42*spindrift(screen,.14)+.19*spindrift(screen,.89));
+    return rock;
+  }
+  float water = smoothstep(u_location.y,u_location.y+.025,lens.y);
+  float wave = sin(lens.y*567. + u_time*2.4 + 3.*sin(lens.x*20.)) +
+               .48*sin(lens.y*1173.-u_time*3.9+sin(lens.x*52.));
+  lens.x += wave*.0015*water;
+  vec3 frame = texture(u_view,lens).rgb;
+  float fire = smoothstep(.24,.95,max(frame.r,max(frame.g,frame.b)));
+  float air = 1.-smoothstep(.56,.83,screen.y);
+  float flicker = sin(18.*lens.x+u_time*2.7)+.55*sin(65.*lens.x-u_time*4.1);
+  frame *= .94 + .11*flicker*fire*air + .06*wave*water;
+  frame *= vec3(1.04,1.012,1.025);
+  if(kind<.5) {
+    // Separate the saturated long exposure from the moving shells and
+    // let each rise light the city, without painting over the horizon.
+    float sweep = .5 + .5*sin(p*7.-lens.x*3.6);
+    frame *= 1.-air*(.09+.31*sweep)*(1.-.48*fire);
+  } else {
+    frame += vec3(.063,.045,.032) * air * u_flash;
+  }
+  vec3 light = clamp((sky-.012)*1.18,0.,1.);
+  float amount = u_location.z * (.11+.89*air + water*(.34+.08*wave));
+  return frame+(1.-frame)*light*amount;
 }
 
 void main() {
@@ -96,6 +156,9 @@ void main() {
   float vig = 1.0 - u_vignette * smoothstep(0.28, 0.88, length(q));
   x *= vig;
 
+  if (u_mix > .0001) {
+    x = mix(x, exposeView(uv,x) * (.69+.31*vig), smoothstep(0.,1.,u_mix));
+  }
   float g = hash21(gl_FragCoord.xy + fract(u_time) * 91.7) - 0.5;
   x += g * u_grain;
   float dn = hash21(gl_FragCoord.xy * 1.31 + fract(u_time) * 13.0);

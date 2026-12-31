@@ -54,6 +54,8 @@ try {
   assert.equal(shell.urls.filter(url => url.endsWith('.bin')).length, 1);
   assert(shell.urls.every(url => url.startsWith(base) && !new URL(url).search));
   assert.equal(shell.urls.filter(url => url.endsWith('.mp3')).length, 3);
+  assert.equal(shell.urls.filter(url => url.endsWith('.webp')).length, 12);
+  assert(shell.urls.includes(base + 'photography.html'));
   console.log('First visit:', shell.scope, shell.version, shell.urls.length, 'cached files');
   await first.click('#btn-start');
   await first.waitForFunction(() => window.__ember.state().playing && window.__ember.state().globalTime > 1);
@@ -71,6 +73,7 @@ try {
   await reopened.waitForFunction(() => window.__ember.state().playing && window.__ember.state().globalTime > 1);
   await reopened.waitForFunction(() => window.__ember.audio.voiceLevel > .01, null, { timeout: 2500 });
   await reopened.evaluate(() => window.__ember.audio.prepareNarration());
+  assert.equal(await reopened.evaluate(async () => (await window.__ember.renderer.scenery.ready()).length), 12);
   assert.equal(await reopened.evaluate(() => window.__ember.audio.recordings.size), 32);
   assert.equal(await reopened.evaluate(() => window.__ember.audio.orchestra.size), 3);
   assert.deepEqual(errors, []);

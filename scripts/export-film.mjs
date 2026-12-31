@@ -67,7 +67,7 @@ try {
   // Hash the assets actually served, so a newer build cannot silently inherit older frames.
   page.on('response', response => {
     const path = new URL(response.url()).pathname;
-    if (!['document', 'script', 'stylesheet', 'font'].includes(response.request().resourceType()) ||
+    if (!['document', 'script', 'stylesheet', 'font', 'image'].includes(response.request().resourceType()) ||
         path.startsWith('/@vite/')) return;
     resources.push(response.body().then(bytes => digest(bytes)).catch(error => { errors.push(error.message); }));
   });
@@ -85,15 +85,13 @@ try {
   await page.addStyleTag({ content: `
     #ui > :not(#yearui):not(#captions), #yc-read, .yc-read, #chapters, #entry, #hud, #freeui,
     #year-sheet {display:none!important}
-    #yearui .month-extra {
-      display:block; position:absolute; top:20vh; left:0; right:0; margin:0 auto;
-      font-size:13px; line-height:1.55; padding-top:1.1vh; text-shadow:0 1px 6px #000;
-    }
+    #yearui .month-caption { bottom: 8.5vh }
     #yearui *, #captions * {transition:none!important;animation-play-state:paused!important}
   ` });
   const duration = await page.evaluate(async ({ scale, fps }) => {
     if (window.__emberError) throw Error(window.__emberError);
     const { director: d, renderer, ui } = window.__ember;
+    await renderer.scenery.ready();
     renderer.resize(innerWidth, innerHeight, scale);
     ui.hideEntryImmediate();
     // One reset only. Drive the normal cue queue, physics, trails and UI by
@@ -104,10 +102,6 @@ try {
     d.haptic = () => {};
     const substeps = Math.ceil(60 / fps);
     let tick = 0;
-    const card = document.querySelector('#year-card');
-    const detail = document.querySelector('#month-detail');
-    const extra = document.querySelector('#month-extra');
-    let month = '';
     window.renderFilmFrame = (frame, capture) => {
       const last = frame * substeps;
       for (; tick <= last; tick++) {
@@ -121,15 +115,6 @@ try {
         renderer.render(d.buildFrame(), !capture || tick < last);
         if (tick % substeps !== 0) continue;
         ui.update(d);
-        // The live player reveals the second story on hold. In the film
-        // reserve that space only when it clears both the title and safe edge.
-        if (extra && !card.hidden && month !== extra.textContent) {
-          month = extra.textContent;
-          const rect = extra.getBoundingClientRect();
-          const fits = rect.top >= detail.getBoundingClientRect().bottom + 5 &&
-            rect.bottom < innerHeight * .97 && extra.scrollWidth <= extra.clientWidth;
-          extra.style.visibility = fits ? 'visible' : 'hidden';
-        }
       }
       if (renderer.gl.isContextLost() || renderer.gl.getError()) throw Error('WebGL failed at ' + frame);
     };
@@ -212,6 +197,8 @@ try {
     '-nostdin', '-v', 'error', '-y', '-f', 'concat', '-safe', '1', '-i', list,
     ...(audio ? ['-ss', String(first / fps), '-t', String((stop - first) / fps), '-i', audio] : []),
     '-map', '0:v:0', '-c:v', 'copy', ...(audio ? ['-map', '1:a:0', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : []),
+    '-metadata', 'title=EPOCH 2027 / JARVIS / CUBXXW',
+    '-metadata', 'comment=Photo credits, sources & changes: https://epoch-2027.netlify.app/photography.html | City photographs (CC BY 2.0): Dennis Wong, Michael Elleray, Linh_rOm, Yoshikazu TAKADA, Benny Ang, sergejf. Victoria Harbour: Shreyaan Vashishtha (Pexels). Khumbu Icefall and Hillary Step photographs and adapted shots: AngeliSherpa and Debasish biswas kolkata / Ortisa (CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/). Archive photography, reframed with motion, lighting and animation. Two original ImageGen views. Original soundtrack and narration: Sound.',
     '-movflags', '+faststart', target,
   ]);
   verify(target, stop - first, !!audio);

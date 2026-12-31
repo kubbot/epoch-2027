@@ -40,7 +40,7 @@ export default defineConfig({
     writeBundle({ dir }, bundle) {
       if (!dir || !bundle['index.html']) throw new Error('Missing application entry');
       const template = readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
-      const paths = [...Object.keys(bundle), 'favicon.svg', 'manifest.webmanifest'];
+      const paths = [...Object.keys(bundle), 'favicon.svg', 'manifest.webmanifest', 'photography.html'];
       const files = paths.filter(path => !path.endsWith('.map')).sort().map(path => {
         const hash = createHash('sha256').update(readFileSync(join(dir, path))).digest('base64');
         return [path === 'index.html' ? './' : path, 'sha256-' + hash];
