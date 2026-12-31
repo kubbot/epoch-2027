@@ -11,7 +11,7 @@ let size = 0;
 const cues = readdirSync(folder).filter(name => name.endsWith('.mp3')).sort().map((name, i) => {
   if (name !== String(i).padStart(2, '0') + '.mp3') throw new Error('Missing recording ' + i);
   const bytes = readFileSync(new URL(name, folder));
-  if ([0, 2, 18].includes(i)) return bytes.toString('base64');
+  if ([0, 1, 14, 30].includes(i)) return bytes.toString('base64');
   const start = size;
   size += bytes.length;
   clips.push(bytes);

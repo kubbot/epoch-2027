@@ -10,16 +10,20 @@ uniform float u_pulse;
 uniform vec2 u_center;
 uniform float u_rx;
 uniform float u_ry;
-uniform vec3 u_cols[53];
+uniform vec3 u_week;
+uniform vec3 u_plane;
 uniform float u_cover;
 uniform float u_gather;
 uniform float u_ruler;
+uniform sampler2D u_noise;
 
 const float TAU = 6.28318530718;
 const float STEP = TAU / 56.0;
-const vec3 GOLD = vec3(1., .51, .16);
-const vec3 ICE = vec3(.21, .68, 1.);
-const vec3 MILK = vec3(1., .86, .63);
+const vec3 GOLD = vec3(1., .42, .106);
+const vec3 ICE = vec3(.072, .49, 1.);
+const vec3 MILK = vec3(1., .84, .56);
+const vec3 BLUE = vec3(.022, .18, .82);
+const float CORE = .556;
 float sq(float x) { return x*x; }
 float gauss(float x, float w) { return exp(-sq(x / w)); }
 float hash(float x) {
@@ -27,9 +31,6 @@ float hash(float x) {
   x *= x + 33.33;
   return fract(x * (x + x));
 }
-
-// One sample per angular cell. Four clusters of thirteen plus midnight at
-// twelve o'clock. Keep the angular origin and order in sync with weekAngle.
 float turn(vec2 q) { return mod(atan(q.x, q.y + .000001), TAU) / STEP; }
 float week(float slot) {
   return slot < .5 ? 52. : slot - floor(slot / 14.) - 1.;
@@ -38,63 +39,112 @@ float star(vec2 p, float w) {
   vec2 a = abs(p) / w;
   return exp(-dot(a,a)) + .44 * exp(-min(a.x,a.y) * 4. - max(a.x,a.y) * .21);
 }
-
-// The cover shows an entire golden shell slowly blooming and falling.
-// Map the displaced particles back to their launch directions, then vary
-// drag, depth, heat and break-up along each of the 53 luminous branches.
-vec3 crown(vec2 q, float t, float seed, float aa) {
-  float r0 = length(q);
-  q.y += (.14 + .045 * sin(t + seed)) * r0 * r0;
-  q.x -= .055 * r0 * r0;
-  float r = length(q);
-  float f = turn(q) + seed + .72 * sin(r * 3. + seed) + .24 * sin(3.7 * r - t);
-  float s = mod(floor(f + .5), 56.);
-  if (s > .5 && mod(s, 14.) < .5) return vec3(0.);
-  float id = week(s) + seed * 57.;
-  float jitter = hash(id + 2.);
-  float shape = hash(id + 48.);
-  float head = (.44 + .41 * jitter + .061 * sin(t + shape * 4.)) * (1. - .15 * seed);
-  float d = r * STEP * (fract(f + .5) - .5) + .002 * sin(25. * r + shape * 6.);
-  float fade = smoothstep(.12, .38, r) * smoothstep(-.015, .025, head - r);
-  float dots = hash(floor(r * 63. - t * 2.) + id * 71.);
-  float ray = gauss(d, .0024 + .36 * aa) * (.21 + .84 * dots * dots);
-  float sparks = gauss(d + (dots - .5) * .054, aa * .75 + .002) * step(.63, dots);
-  float hot = star(vec2(head - r, d), .006 + .004 * shape);
-  vec3 tone = mix(GOLD, MILK, shape * .67);
-  if (seed > .5 && shape > .66) tone = ICE;
-  return tone * ((ray + sparks * 1.3 + gauss(d, .014) * .056) * fade + hot * (1. + shape) * 1.5);
+mat2 rotation(float a) {
+  float c = cos(a), s = sin(a);
+  return mat2(c, s, -s, c);
+}
+vec3 noiseRGB(vec2 p) {
+  return textureLod(u_noise, p / 256., 0.).rgb - .5;
 }
 
-// One blue return signal in the heart of the 53-week shell. Paths on the
-// near side have tighter highlights than those turning behind the core.
-vec3 signalCore(vec2 q, float t, float aa) {
-  float r = length(q);
-  if (r > .68) return vec3(0.);
-  float a = atan(q.y, q.x + .000001);
-  float beat = .5 + .5 * cos(1.91*t);
-  vec3 cyan = vec3(.12,.62,1.);
-  vec3 col = cyan * .15 * exp(-r*5.);
-  for(int i=0; i<4; i++) {
-    float k = float(i);
-    float phase = t*(.38 + k*.11) + k*1.57;
-    float m = a + phase;
-    float radius = .243 + .014*k + .045*sin(3.*m + sin(2.*a - t*.5))
-      + .027*cos(5.*a - phase) + .02*beat;
-    float dist = r-radius;
-    float w = .5 + .5*cos(m*2.-t);
-    float fil = gauss(dist, aa*.67+.0018) + .15*gauss(dist,.019);
-    float dust = hash(floor(fract(a/TAU)*242.) + k*57.);
-    col += mix(cyan,vec3(.65,1.,1.),w*w) * fil * (.23 + .86*w*w + .32*dust);
-  }
-  float orbit = a + t*.85;
-  float point = length(q-vec2(cos(t*.85),-sin(t*.85))*.392);
-  col += cyan * gauss(r-.392, .003+aa*.44) * pow(.5+.5*cos(orbit-.51),8.)*.88;
-  col += vec3(.62,.91,1.)*(1.2*gauss(point,.014)+.38*gauss(point,.045));
-  col += cyan*(.86*gauss(r,.084+.052*beat) + .42*gauss(r-.17,.046));
-  col += vec3(.68,.94,1.)*star(q,.024+.012*beat)*1.9;
-  return col;
+// Two counter-rotating flows on a sphere. Project the depth back into
+// texture space so details compress towards the limb instead of sliding
+// past it. Turbulence along the limb also illuminates the surrounding gas.
+vec3 plasma(vec2 p, float t, float aa) {
+  float r = length(p);
+  if (r > 1.27) return vec3(0.);
+  float h = r - CORE;
+  vec2 dir = p / max(.0001, r);
+  float light = .5 + .5 * dot(dir, vec2(-.6, .8));
+  float z = sqrt(max(0., CORE * CORE - r * r));
+  vec2 base = p + vec2(.31, -.23) * z;
+  vec2 a = rotation(t*.16 + r*2.1) * base;
+  vec2 b = rotation(-t*.11 - r*1.4) * base;
+  vec2 w = noiseRGB(a * 5.2).rg + .56*noiseRGB(b*10.6).rg;
+  vec2 uv = b * 14. + w * 2.1;
+  float lod = max(0., log2(aa * 284.));
+  vec3 gas = noiseRGB(uv) + .54 * noiseRGB(uv * 2.39 + w*3.7)
+    + .32 * (textureLod(u_noise, uv * (5.73/256.), max(0.,lod-1.)).rgb-.5)
+    + .18 * (textureLod(u_noise, uv * (12.13/256.), lod).rgb-.5);
+  float pores = max(0., .55 + gas.x);
+  float flux = gauss(gas.y + .3*w.y, .035 + aa*8.);
+  float rim = h + .024*w.y + .011*gas.x;
+  float day = .12 + 1.35*light*light;
+  float face = 1. - smoothstep(-aa, aa, h);
+  vec3 col = BLUE * (.022 + .21*pores*pores + .09*flux) * face * day;
+  col += ICE * (.19 + .5*flux) * sq(max(0., .37 + gas.z)) * face * day;
+  col += BLUE * (.3 + pores) * exp(-abs(h)*7.9) * (.36 + day);
+  col += ICE * (1.5*gauss(rim, .011 + aa) + .59*gauss(rim,.044)) * (.3 + day) * (.23 + pores);
+  col += vec3(.65,.94,1.) * (1.2*gauss(h, .003 + aa) + flux*gauss(rim,.021)) * (.26 + day);
+
+  // Streamers drawn along field lines outside the star.
+  vec2 s = rotation(t*.077 + h*.85) * dir;
+  float rays = noiseRGB(s*35.).y + noiseRGB(s*107.).x*.51;
+  col += ICE * sq(.55+rays) * smoothstep(-.02,.03,h) * exp(-max(h,0.) * 8.) * day * .51;
+  float beat = .84 + .16*cos(t*1.5);
+  col += ICE * exp(-r*8.) * (1.45 + gas.x) * beat;
+  col += vec3(.67,.94,1.) * (3.*star(p,.025) + .45*gauss(r,.086)) * beat;
+  return col * (1.-smoothstep(1.,1.27,r));
 }
 
+// Invert the perspective projection of a tilted disc. The near edge
+// crosses in front of the sphere, the far edge disappears behind it.
+vec3 disc(vec2 p, float t, float aa, float mask) {
+  float slope = u_plane.z;
+  vec2 d = vec2(p.x, p.y / slope);
+  d /= max(.25, 1. - .124*d.y);
+  float r = length(d);
+  if(r > 3.2 || r < .53) return vec3(0.);
+  vec2 dir = d / r;
+  float front = .5-.5*dir.y;
+  float visibility = 1.-mask * smoothstep(-.02,.02,p.y);
+  // Bound radial shear over long stays on the cover.
+  float orbital = t*.32 + .39*sin(2.6*r - t*.57);
+  vec2 v = rotation(orbital - r * 1.9) * dir;
+  vec3 flow = noiseRGB(v * 3.7 + r * 4.6);
+  vec3 whorl = noiseRGB(v * 13. + r * 35. + flow.xy*1.14);
+  float rad = r + flow.x * .023 + whorl.y * .008;
+  float fade = smoothstep(.63,.83,rad) * (1. - smoothstep(1.41,3.,rad));
+  float hot = gauss(rad - .87, .047) + .49*gauss(rad - 1.08,.11);
+  float belt = gauss(rad - 1.21,.37);
+  float filterWidth = aa * mix(1., 1./slope, abs(dir.y));
+  float lane = .5 + (.5-.5*smoothstep(.01,.033,filterWidth))*sin(rad*151. + flow.z*4.6 + whorl.z*2.8);
+  float glint = .52 + .48*cos(rad*71. + flow.y*4.);
+  float density = .34 + .63*lane*lane + .38*glint;
+  float strength = sq(max(.06, .84 + flow.x + .51*whorl.z));
+  float lights = (.62 + .46*front) * (.88 + .4*dir.x);
+  vec3 color = mix(vec3(.89,.136,.024), GOLD, smoothstep(.1,1.,strength));
+  vec3 col = color * fade * strength * lights * density * (.06 + .35*belt + 1.28*hot);
+  // Very narrow bright strands ride above the diffuse dust.
+  float threads = gauss(rad-.797,.006 + aa*1.1) + .78 * gauss(rad-1.03,.005 + aa)
+    + .42 * gauss(rad-1.34,.006 + aa) + .15 * gauss(rad-1.72,.004 + aa);
+  col += MILK * (threads + hot*glint*.28) * (.28 + strength) * lights;
+  return col * visibility;
+}
+
+vec4 cover(vec2 p, float aa) {
+  if (abs(p.y) > 1.64 || abs(p.x) > 3.8) return vec4(0.);
+  float t = u_time;
+  float r = length(p);
+  float mask = 1. - smoothstep(CORE-aa, CORE+aa, r);
+  vec2 q = mat2(u_plane.x,-u_plane.y,u_plane.y,u_plane.x)*p;
+  float density = .58 + noiseRGB(q*3.3 + vec2(.037*t,0.)).x*.68
+    + noiseRGB(q*13.2).z*.32 + noiseRGB(q*36.5).x*.15;
+  float veil = exp(-abs(q.y)*4.4) * exp(-abs(q.x)*.74);
+  vec3 col = mix(BLUE, GOLD, smoothstep(.07,.85,r)) * veil * density*density*.54 * (1.-mask);
+  col += BLUE * gauss(r-.45,.53) * (.1 + .19*density) * (1.-mask);
+  col += plasma(p,t,aa);
+  vec3 ring = disc(q,t,aa,mask);
+  col *= 1. - .74*smoothstep(.014,.51,ring.r)*mask;
+  col += ring;
+  vec2 spark = p - vec2(-.348,.436);
+  float glint = .68 + .32*cos(t*1.4);
+  col += vec3(.29,.74,1.) * (2.8*star(spark,.021) + .67*gauss(length(spark),.094)) * glint;
+  col += ICE * gauss(spark.y,.004+aa) * exp(-abs(spark.x)*3.7) * .45*glint;
+  col += ICE * gauss(p.y,.003+aa) * exp(-abs(p.x)*3.8) * .58;
+  float edge = (1.-smoothstep(1.15,1.64,abs(p.y))) * (1.-smoothstep(2.75,3.8,abs(p.x)));
+  return vec4(col*edge,mask);
+}
 // Exactly 24 divisions on the path. The last glint hands off to the
 // particle emitter at the right endpoint at tWeek + 1 s.
 vec3 lightDay(vec2 q, float aa) {
@@ -112,47 +162,37 @@ vec3 lightDay(vec2 q, float aa) {
     + MILK * (3.5 * star(light, .018) + .34 * exp(-length(light) * 18.));
 }
 
+// A distant orbit follows the year without drawing a clock on the sky.
+// Leave the centre unlit for type and the week's live salute.
+vec3 passage(vec2 q, float aa) {
+  vec2 p = rotation(-.24) * q;
+  p *= vec2(.59,.86);
+  float radius = length(p);
+  if (radius < .57 || radius > 1.43) return vec3(0.);
+  float angle = u_progress * TAU / 53.;
+  vec2 dir = p / max(.0001,radius);
+  float head = max(0.,dot(dir,vec2(sin(angle),cos(angle))));
+  float gas = .57 + .69*noiseRGB(p*6.+vec2(.059*u_time,0.)).x + .24*noiseRGB(p*24.).x;
+  float h = radius - 1. + .066*(gas-.5);
+  float arc = gauss(h, .134) * .11 + gauss(h, .004+aa) * .094;
+  vec3 tone = mix(ICE, mix(GOLD, u_week, .24), .5+.5*sin(angle + dir.x*3.));
+  vec3 col = tone * gas*gas * arc * (.69 + 1.72*pow(head,7.));
+  return col * u_pulse;
+}
+
 void main() {
-  vec2 q = (vUv - u_center) * vec2(u_aspect / u_rx, 1. / u_ry);
-  float r = length(q);
-  float aa = max(fwidth(r), .002);
-  if (r > 1.48) { o = vec4(0.); return; }
-  float f = turn(q);
-  float slot = mod(floor(f + .5), 56.);
-  float idx = week(slot);
-  float sector = mod(slot, 14.);
-  float gap = step(.5, slot) * (1. - step(.5, sector));
-  float arc = fract(f / 14.);
-  float arch = smoothstep(.016, .044, min(arc, 1. - arc));
-  float p = clamp(u_progress, 0., 53.);
-  float lit = step(idx, p) * step(.001, p);
-  float focus = (1. - step(.5, abs(idx - floor(p)))) * (1. - step(53., p));
-  float warm = u_cover > .5 ? 1. : lit;
-  float pulse = .5 + .5 * cos(u_time * 5.);
-  float dist = (fract(f + .5) - .5) * STEP;
-  float bend = smoothstep(.1, .94, 1. - r);
-  vec2 dn = vec2(dist, r - 1.);
-  float midnight = 1. - step(.5, slot);
-  vec3 hue = mix(GOLD, u_cols[int(idx)], .48);
-  vec3 node = mix(ICE, hue, warm);
-  float size = .013 + .004 * warm + .006 * midnight + .009 * focus;
-  float pearl = 1. - smoothstep(size - aa, size + aa, length(dn));
-  float glow = exp(-length(dn) * 37.);
-  float tick = gauss(dist, .0022 + .48 * aa) * smoothstep(1.023, 1.032, r)
-    * (1. - smoothstep(1.055 + .047 * gap, 1.066 + .047 * gap, r));
-  vec3 beads = node * ((.44 + .97 * warm) * pearl + (.079 + .22 * warm) * glow) * (1. - gap)
-    + node * tick * (.22 + gap * .55 + .2 * warm)
-    + MILK * star(dn, .013) * (focus * (1.3 + pulse) + midnight * .64);
-  float line = gauss(r - .949, aa * .56 + .0015);
-  vec3 arcs = arch * line * mix(ICE * .15, GOLD * .53, warm);
-  // A narrow envelope, rather than a sweep hand through the main image.
-  float peak = exp(-abs(1. - r) * 8.);
-  vec3 atmosphere = mix(ICE, GOLD, warm) * peak * (.013 + .025 * warm);
-  vec3 col = (beads + arcs + atmosphere) * u_pulse;
+  vec2 p = (vUv - u_center) * vec2(u_aspect, 1.) / u_rx;
+  float aa = max(fwidth(p.y), .001);
   if (u_cover > .5) {
-    col += smoothstep(.31,.55,r)*(crown(q, u_time*.86, 0., aa) + .8*crown(q, u_time, .53, aa));
-    col += signalCore(q, u_time, aa) + GOLD * gauss(r-.63,.2)*.038;
-  } else if (u_gather > .0) {
+    o = cover(p, aa) * u_alpha;
+    return;
+  }
+  vec2 q = p*vec2(1.,u_rx/u_ry);
+  float r = length(q);
+  vec3 col = passage(q, aa);
+  if (u_gather > .0) {
+    float f = turn(q);
+    float bend = smoothstep(.1, .94, 1. - r);
     // Bend each memory inwards with a common spiral and a stagger per
     // quadrant. The last few pixels are a single light, never 53 glints.
     float s = f - 4.1 * bend;
@@ -171,5 +211,5 @@ void main() {
   } else if (u_ruler >= .0 && r < .87) {
     col += lightDay(q, aa);
   }
-  o = vec4(col * u_alpha * (1. - smoothstep(1.21, 1.48, r)), 1.);
+  o = vec4(col * u_alpha, 0.);
 }

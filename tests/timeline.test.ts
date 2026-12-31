@@ -61,9 +61,9 @@ describe('show timeline', () => {
   });
 
   it('gives the listener a full letter and gives the last fireworks the stage', () => {
-    expect(LETTER[0].text).toContain('JARVIS');
-    expect(LETTER).toHaveLength(20);
-    expect(LETTER[2].at).toBeGreaterThan(YEAR_DUR);
+    expect(LETTER[0].text).toContain('更远');
+    expect(LETTER).toHaveLength(32);
+    expect(LETTER[14].at).toBeGreaterThan(YEAR_DUR);
     expect(CAPTIONS.filter(c => c.future).length).toBeGreaterThanOrEqual(4);
     expect(LETTER.at(-1)!.until).toBeLessThan(legacyToGlobal(146.95));
     for (const c of LETTER) expect(c.until - c.at).toBeGreaterThan(3);

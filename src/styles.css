@@ -100,11 +100,18 @@ button{cursor:pointer;background:none;border:none;padding:0}
 
 /* ---------- captions ---------- */
 .captions{position:absolute;inset:0;pointer-events:none}
-.cap{position:absolute;left:0;right:0;bottom:15%;text-align:center;opacity:0;transform:translateY(5px);transition:opacity .32s ease,transform .49s ease-out;isolation:isolate;white-space:pre-line;text-shadow:0 2px 14px #000,0 0 5px #000}
+.cap{position:absolute;left:0;right:0;bottom:15%;text-align:center;opacity:0;transform:translateY(5px);isolation:isolate;white-space:pre-line;text-shadow:0 2px 14px #000,0 0 5px #000}
 .cap::before{content:'';position:absolute;inset:-38px 0;z-index:-1;background:radial-gradient(ellipse closest-side,#010515bf,transparent);transform:scaleX(1.35)}
 .cap.visible{opacity:1;transform:none}
 .cap-tag{font:500 clamp(10.5px,1.38vh,13px)/1.5 var(--sans);letter-spacing:.17em;color:var(--gold);margin-bottom:1.45vh}
 .cap.future .cap-tag{color:#a8dcff}
+.cap:not(.closing){bottom:9.8%;padding:0 4%;--tone:#f8be71;--light:#fff4d5;--aura:#fea35c44}
+.cap:not(.closing).future{--tone:#80ceff;--light:#e1f9ff;--aura:#55baff3b}
+.cap:not(.closing) .cap-title{font-size:clamp(19px,min(6.45vw,3.3vh),42px);line-height:1.38}
+.cap:not(.closing).long .cap-title{font-size:clamp(16px,min(5.4vw,2.9vh),34px)}
+.cap:not(.closing) .cap-sub{font:400 clamp(14px,min(4.4vw,2.3vh),26px)/1.65 var(--sans);margin-top:.7vh}
+.cap .cap-figure{font-size:clamp(30px,min(11.3vw,6.1vh),80px);margin:0 auto 1.9vh;line-height:1.3;letter-spacing:.02em;font-family:var(--display),var(--serif-cn)}
+.cap:has(.cap-figure)::before{background:radial-gradient(ellipse closest-side,#000718df,#00020675 78%,transparent)}
 .cap-title,.cap-sub{font:600 clamp(16px,min(5.65vw,3.25vh),30px)/1.56 var(--serif-cn);letter-spacing:.04em;color:#fff5e1;text-wrap:balance}
 .cap-sub{font-size:clamp(15px,min(4.7vw,2.65vh),25px);font-weight:500;color:#e4ecf7;margin-top:.4vh}
 .cap.closing{bottom:calc(3vh + var(--safe-b))}
@@ -195,53 +202,42 @@ button{cursor:pointer;background:none;border:none;padding:0}
 .toast.top{bottom:auto;top:calc(100px + var(--safe-t))}
 
 
-/* ---------- 2026 week-by-week chapter ---------- */
-.yearui{position:absolute;inset:0;text-align:center;pointer-events:none;--unit:min(24.76vw,13.72vh);background:linear-gradient(180deg,transparent 54%,rgba(2,7,18,.46) 67%,rgba(2,7,18,.2) 77%,transparent 86%)}
-/* Projected bounds of the dial. The four legends follow its sectors. */
-.year-orbit{position:absolute;top:36%;left:50%;width:calc(var(--unit) * 3.02);height:calc(var(--unit) * 2.72);transform:translate(-50%,-50%)}
-.year-orbit>span{position:absolute;transform:translate(-50%,-50%);font:500 12px var(--display);letter-spacing:.05em;color:#a6c3d0;text-shadow:0 1px 5px #000}
-.year-orbit>span:nth-child(1){left:92%;top:8%}
-.year-orbit>span:nth-child(2){left:92%;top:92%}
-.year-orbit>span:nth-child(3){left:8%;top:92%}
-.year-orbit>span:nth-child(4){left:8%;top:8%}
-.year-orbit[data-quarter="1"]>span:nth-child(1),.year-orbit[data-quarter="2"]>span:nth-child(2),.year-orbit[data-quarter="3"]>span:nth-child(3),.year-orbit[data-quarter="4"]>span:nth-child(4){color:#ffd190}
-.yc-score{position:absolute;top:50%;left:50%;transform:translate(-50%,-53%);font:500 calc(var(--unit) * .65)/1 var(--display);white-space:nowrap;color:#fff2d2;-webkit-text-stroke:.72px #fff2d2;text-shadow:0 0 16px #ffb66c6b}
-.yc-score.time{font-size:calc(var(--unit) * .37);-webkit-text-stroke-width:.35px}
-#light-day{position:absolute;left:16%;width:68%;top:50%;color:#d2ecff;text-shadow:0 0 12px #5694d3}
-.ld-unit{position:absolute;bottom:20px;width:100%;font:500 18px var(--serif-cn);letter-spacing:.24em;text-indent:.24em}
-.ld-scale{position:absolute;top:15px;width:100%;font-size:11px;font-variant-numeric:tabular-nums;letter-spacing:.04em}
-.ld-scale span{position:absolute;transform:translateX(-50%);white-space:nowrap}
-.ld-scale span:first-child{left:0}
-.ld-scale span:last-child{left:100%}
-.year-count{position:absolute;left:50%;top:36%;transform:translate(-50%,-55%);font:400 calc(var(--unit) * .94)/1.1 var(--display);color:#fff4dc;text-shadow:0 0 36px #ffb55c4d}
-.year-count span{position:absolute;top:100%;left:50%;transform:translateX(-50%);font:500 15px var(--serif-cn);color:var(--gold)}
-.year-title,.yo-title{font:600 clamp(24px,7.35vw,34px)/1.4 var(--serif-cn);letter-spacing:.06em;text-shadow:0 2px 18px #000,0 0 28px #ffd7b033;color:#fff4dc}
-.year-title{position:absolute;top:61%;width:100%}
-.year-sub,.yo-sub{font-size:13px;letter-spacing:.18em;color:#cfd6df}
-.year-sub{position:absolute;top:69%;width:100%}
-.year-card{position:absolute;inset:0;isolation:isolate;padding:60vh 5vw 0;pointer-events:none;color:#fff4dc}
-.yc-top{display:flex;align-items:baseline;justify-content:center;gap:14px;line-height:1}
-.yc-week{font:500 clamp(23px,6.85vw,30px)/1.1 var(--display);color:var(--gold-hi)}
-.yc-total{font:400 16px var(--display);color:var(--gold);margin-left:-8px}
-.yc-date,.yc-cat{font-size:12px;letter-spacing:.08em;font-variant-numeric:tabular-nums;color:#c1ccda}
-.yc-short,.yc-headline{margin:2vh auto 0;font:600 clamp(19px,6.6vw,32px)/1.46 var(--serif-cn);letter-spacing:.03em;text-shadow:0 1px 14px #000;text-wrap:balance;max-width:500px}
-.yc-short.long{font-size:clamp(18px,5.58vw,28px)}
-.yc-headline,.yc-also{display:none}
-.yc-also{margin:1.5vh auto 0;max-width:440px;font-size:14px;line-height:1.7;letter-spacing:.05em;color:#c1ccda;text-wrap:balance}
-.yc-also::before{content:'补充 · ';color:var(--gold)}
-.year-card.reading{background:linear-gradient(transparent 34%,#030919ef 52%,#030919ea 85%,#030919a3);padding-top:52vh}
-.reading .yc-short{display:none}
-.reading .yc-headline,.reading .yc-also:not(:empty){display:block}
-.reading .yc-headline{white-space:pre-line;text-wrap:pretty;font-size:clamp(17px,min(5.6vw,3vh),24px)}
-.yc-read{position:absolute;left:50%;bottom:calc(4vh + var(--safe-b));transform:translateX(-50%);display:inline-flex;white-space:nowrap;align-items:center;gap:9px;min-height:44px;padding:0 18px;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font:12px var(--sans);letter-spacing:.15em;color:#c7d3e1;background:radial-gradient(ellipse,#030919d9,transparent 74%)}
+/* Monthly chapters. The display figure and the two reading lines share the film clock. */
+.yearui{position:absolute;inset:0;text-align:center;pointer-events:none;color:#fff5dc;background:linear-gradient(180deg,transparent 47%,#00071314 55%,#000512b8 73%,#00061577 93%,transparent)}
+.year-head,.year-card{position:absolute;inset:0;--tone:#ffcf88;--light:#fff2cb;--aura:#ef78294d}
+.year-card[data-tint="ice"]{--tone:#9de6ff;--light:#dcf7ff;--aura:#008bf973}
+.month-date{position:absolute;left:0;right:0;top:15.8%;white-space:pre;color:var(--light);font:500 clamp(15px,min(4.8vw,2.6vh),27px)/1.4 var(--display);letter-spacing:.2em;text-shadow:0 0 2px #000,0 0 4px #000,0 1px 7px #000,0 0 13px #000;opacity:var(--hero-in)}
+.month-date::before,.month-date::after{content:'';display:inline-block;width:min(10vw,62px);height:1px;vertical-align:middle;margin:0 14px;background:linear-gradient(90deg,transparent,var(--tone));opacity:.8}
+.month-date::after{transform:rotate(180deg)}
+.month-figure,.year-count{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%) scale(var(--focus,1));opacity:var(--hero-in,1);pointer-events:none}
+.month-number,.year-count,.cap-figure{font:500 min(37vw,20vh)/1.08 var(--display);font-variant-numeric:lining-nums;letter-spacing:-.055em;white-space:nowrap;font-kerning:normal;text-shadow:none;-webkit-text-stroke:.65px var(--light);background:linear-gradient(172deg,#fff 18%,var(--light) 58%,var(--tone) 92%);color:var(--light);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 2px 8px #010308) drop-shadow(0 0 2px #000a) drop-shadow(0 0 27px var(--aura))}
+.month-number[data-width="wide"]{font-size:min(31vw,16vh)}
+.month-number[data-width="clock"]{font-size:min(24.5vw,12.8vh);letter-spacing:-.015em}
+.month-unit{position:absolute;left:50%;top:105%;transform:translateX(-50%);font:600 clamp(17px,min(5.4vw,2.85vh),34px)/1.2 var(--serif-cn);letter-spacing:.22em;white-space:nowrap;text-indent:.22em;color:var(--light);text-shadow:0 2px 9px #000,0 0 17px #000}
+.month-caption{position:absolute;left:5%;right:5%;top:65%;transform:translateY(var(--rise));text-shadow:0 2px 7px #000,0 0 16px #000}
+.month-title{font:700 clamp(20px,min(6.55vw,3.5vh),42px)/1.4 var(--serif-cn);color:#fff9ea;text-wrap:balance;opacity:var(--line-in)}
+.long-title .month-title{font-size:clamp(18px,min(5.75vw,3.22vh),39px)}
+.month-detail,.month-extra{margin:1.55vh auto 0;max-width:29em;text-wrap:balance;font:400 clamp(14px,min(4.2vw,2.16vh),22px)/1.68 var(--sans);letter-spacing:.035em;color:#e3e9f2;opacity:var(--detail-in)}
+.month-detail{white-space:pre-line;font-size:clamp(13px,min(4vw,2.2vh),22px)}
+.month-extra{display:none;color:var(--light);border-top:1px solid #ffffff3d;padding-top:1.3vh}
+.month-extra::before{content:'同月  ·  ';color:var(--tone)}
+.year-card.reading{background:linear-gradient(transparent 20%,#030919ea 48%,#020613 90%)}
+.year-card.reading .month-figure{top:33%;transform:translate(-50%,-50%) scale(.68)}
+.year-card.reading .month-caption{top:48%}
+.year-card.reading .month-extra{display:block}
+.year-card.reading *{opacity:1}
+.year-count{font-size:min(32vw,18vh);top:42%;letter-spacing:-.045em}
+.year-title,.yo-title{font:600 clamp(18px,min(5.6vw,3.1vh),34px)/1.4 var(--serif-cn);text-shadow:0 2px 18px #000;color:#fff4dc;letter-spacing:.025em;text-wrap:balance;padding-inline:4%}
+.year-title{position:absolute;top:66%;width:100%}
+.year-sub,.yo-sub{font:500 clamp(11px,1.5vh,16px) var(--display);letter-spacing:.24em;color:#b7e3fb}
+.year-sub{position:absolute;top:74%;width:100%}
+.year-outro{position:absolute;left:0;right:0;top:62%;text-align:center}
+.yo-overline{font:500 clamp(30px,9vw,62px)/1.2 var(--display);letter-spacing:.04em;color:var(--gold-hi);margin-bottom:1.5vh}
+.yo-overline span{font:15px var(--sans);letter-spacing:.19em}
+.yo-sub{margin:1.6vh 0 0;color:#ffdcaa}
+.yc-read{position:absolute;left:50%;bottom:calc(2.8vh + var(--safe-b));transform:translateX(-50%);display:inline-flex;white-space:nowrap;align-items:center;gap:9px;min-height:44px;padding:0 18px;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font:12px var(--sans);letter-spacing:.15em;color:#c7d3e1;background:radial-gradient(ellipse,#030919d9,transparent 74%)}
 .yc-read span:last-child,.reading .yc-read span:first-of-type{display:none}
 .reading .yc-read span:last-child{display:inline;color:var(--gold-hi)}
-.year-card.swap .yc-short{animation:ycIn .155s ease-out both}
-@keyframes ycIn{from{opacity:.45;transform:translateY(3px)}to{opacity:1;transform:none}}
-.year-outro{position:absolute;left:0;right:0;top:59%;text-align:center}
-.yo-overline{font:500 clamp(26px,7.9vw,36px)/1.2 var(--display);letter-spacing:.04em;color:var(--gold-hi);margin-bottom:1vh}
-.yo-overline span{font:12px var(--sans);letter-spacing:.19em}
-.yo-sub{margin:1.6vh 0 0;color:#ffdcaa}
 
 /* ---------- year list sheet ---------- */
 .ylist{display:flex;flex-direction:column;gap:2px;padding-bottom:8px}

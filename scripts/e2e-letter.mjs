@@ -27,7 +27,7 @@ try {
   }, [text, future], { timeout: 15000 });
   assert.equal(await chapters.count(), 7);
   await tap('btn-letter');
-  await hear('宇航员', false);
+  await hear('地球', false);
   assert((await state()).globalTime >= 76.14);
   await tap('chapters-open');
   await page.waitForFunction(() => window.__ember.audio.ctx.state === 'suspended');

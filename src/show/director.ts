@@ -5,13 +5,13 @@ import {
 } from '../engine/renderer';
 import { defaultForces, type SparkForces } from '../engine/sparks';
 import type { RibbonHandle, RibbonStyle } from '../engine/ribbons';
-import { ACTS, T, actIndexAt, LEGACY_ACT1_START, TOTAL_DURATION, globalToLegacy } from './timeline';
+import { ACTS, T, actIndexAt, LEGACY_ACT1_START, MONTH_SPAN, TOTAL_DURATION, globalToLegacy } from './timeline';
 import {
   YEAR_DUR, YEAR_INTRO, WEEK_DUR, YEAR_OUTRO_START, YEAR_WEEKS, YEAR_WEEKS_COUNT, YEAR_WEEK_START, YEAR_CATS,
 } from './year2026';
 import { weekAngle, weekPortraits } from './weekPortraits';
 import { farewellHeart, scoreSalute } from './weekSparks';
-import { fireBurst, type FXEnv, type ShellDef, type SfxName } from './fireworks';
+import { fireBurst, fireFan, type FXEnv, type ShellDef, type SfxName } from './fireworks';
 import { SHAPE_INDEX, SHAPE_COUNT, textToWorld, SINGULARITY, VORTEX_CENTER, ECLIPSE, MOON, ARTEMIS_EARTH, artemisPath, VOYAGER_X, PROBE, ZERO_HEIGHTS, buildShapeLayers } from './shapes';
 import type { AudioEngine } from '../audio/engine';
 import {
@@ -41,6 +41,15 @@ interface PressState { x0: number; y0: number; t0: number; lx: number; ly: numbe
 
 const SERIF_CN = '"Songti SC", STSong, "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", serif';
 const DIAL_CX = 0, DIAL_CY = 3.62, DIAL_RX = 1.51, DIAL_RY = 1.36;
+// A dominant colour, hot tips and a second colour for the answering shells.
+const MONTH_COLORS = [
+  ['#488CFF', '#B8F4FF', '#FF9D42'], ['#FFAE27', '#FFF0B0', '#EF5252'],
+  ['#6155FB', '#89F7FF', '#E675F9'], ['#F94224', '#FFCF6C', '#FF8C3B'],
+  ['#277FE0', '#B1EDFF', '#46F4DA'], ['#19C795', '#FFE58B', '#FF8932'],
+  ['#F02D46', '#FFD465', '#55B7FF'], ['#FF730D', '#FFD38A', '#C66024'],
+  ['#3059FF', '#52F5FF', '#B78DFF'], ['#C786FF', '#FFE6B0', '#85BDFF'],
+  ['#2885DF', '#B2F8FF', '#F2A453'], ['#FF951D', '#FFE990', '#F75839'],
+];
 
 const COL = {
   gold: ['#FFD9A0', '#FFB65C'], goldW: ['#FFDCA8', '#FFEBCB'], white: ['#FFF0DC', '#FFDCAE'],
@@ -135,18 +144,117 @@ export class Director {
     return [DIAL_CX + Math.sin(ang) * DIAL_RX, DIAL_CY + Math.cos(ang) * DIAL_RY];
   }
 
+  // Use the extra width on a tablet or landscape display for satellite
+  // bursts, leaving the same empty aperture around the central number.
+  private wing() { return Math.min(5.44, this.baseCam().dist * this.tanHalfFov() * this.aspect * .79); }
+  // In landscape the upper sky is also the month label's baseline.
+  private upperSkyX() { return -.86 * Math.max(0, this.wing() - 1.65); }
+
+  private yearSalutes(push: (at: number, fn: () => void) => void) {
+    const cy = DIAL_CY;
+    const gold = ['#FFE3A4', '#FF982F', '#F56619'];
+    const pair = (at: number, gap: number, fn: (side: number, time: number) => void) => {
+      for (const side of [-1, 1]) {
+        const time = at + (side < 0 ? 0 : gap);
+        push(time, () => fn(side, time));
+      }
+    };
+    // A hollow crown is already in the sky on the very first frame.
+    // The short red shell opens inside the champagne streamers, above '2026'.
+    push(0, () => this.burst({ kind: 'chrysanthemum', colors: gold, count: 1020, streamers: 60,
+      hollow: 1.31, flat: .42, lowerScale: .29, scale: 1.32, drag: 1.55, gravity: .74, life: 2.74, size: .014,
+      stretch: .32, glitter: .17, sfx: 'bigboom', soundSize: 1.46, flashStrength: .08, seed: 12026 }, [0, cy, 0]));
+    push(.28, () => this.burst({ kind: 'peony', colors: ['#F4362C', '#FF7C30'], count: 330,
+      scale: .89, gravity: .49, life: 1.66, size: .012, flashStrength: .28, sfx: 'none',
+      soundSize: .6, seed: 12027 }, [0, cy + 1.43, -.3]));
+    pair(.64, .16, side => this.burst({ kind: 'chrysanthemum', colors: COL.iceGold, count: 298,
+      streamers: 24, scale: .89, size: .012, gravity: .67, life: 2.13, stretch: .24,
+      flashStrength: .23, sfx: 'distant', soundSize: .63, seed: 12030 + side }, [side * this.wing(), cy + .88, -.35]));
+    pair(1.54, .12, side => fireFan(this.env, [side * this.wing(), cy - 1.32, 0], {
+      colors: gold, arms: 18, axis: .065 * side, spread: .89, speed: 5.86,
+      life: 2.45, gravity: 2.42, drag: 1.29, seed: 12040 + side,
+    }));
+    push(1.54, () => this.playSfx('crackle', { size: .87 }));
+
+    MONTH_COLORS.forEach((colors, i) => {
+      const at = YEAR_INTRO + i * MONTH_SPAN;
+      const half = at + MONTH_SPAN / 2;
+      const [base, tip, accent] = colors;
+      const seed = 31000 + i * 31;
+      const ring = i === 2 || i === 7 || i === 9;
+      const canopy = i === 1 || i === 3 || i === 6 || i === 11;
+      // February's six medals are six smaller blossoms below. March, May,
+      // June, October and November count their subjects in individual rays.
+      const branches = [54, 42, 92, 46, 32, 48, 52, 68, 50, 61, 24, 53][i];
+      const aperture = i === 3 ? 1.45 : i === 0 || i === 7 || i === 8 ? 1.22 : 1.16;
+      const lean = i % 2 ? 1 : -1;
+      // The next month lifts before the cut. Never add the duration of
+      // the flight to the downbeat, even when entering via a seek.
+      push(at - .74, () => this.launchRocket(at - .74, .74, -lean * this.wing(), cy - 1.47,
+        -lean * 1.22, cy, { alpha: .77, width: .016, life: .62, seed }, tip));
+      push(at, () => this.burst({
+        kind: 'chrysanthemum', colors: [base, tip], streamers: branches, count: branches * (canopy ? 17 : 12),
+        hollow: aperture, flat: .35, lowerScale: i === 3 ? .19 : .31, scale: ring ? .86 : canopy ? 1.32 : 1.06, life: canopy ? 2.45 : 2.08,
+        size: .014, stretch: .3, drag: 1.84, turbulence: .16, gravity: ring ? .28 : .63,
+        flashStrength: .08, sfx: 'bigboom', soundSize: canopy ? 1.37 : 1.12, seed,
+      }, [0, cy, 0]));
+      push(at + .18, () => this.burst({
+        kind: 'ring', colors: [accent, tip], count: ring ? 295 : 168, scale: ring ? .92 : i === 3 ? .38 : .55,
+        ringTilt: ring ? .44 : .25, ringRoll: lean * .38, hollow: aperture - .07, size: .01, gravity: .3,
+        life: 1.74, drag: 1.83, stretch: .13, flashStrength: 0, sfx: 'none', soundSize: .4, seed: seed + 1,
+      }, [0, cy, 0]));
+      // A couplet high on either wing. The answer comes from the opposite
+      // side first on alternate months, then the middle voice takes over.
+      if (i === 1) {
+        for (let j = 0; j < 3; j++) {
+          pair(at + .61 + .43 * j, .11, side => this.burst({
+            kind: 'peony', colors: side < 0 ? COL.ice : gold, count: 132, scale: .51, size: .011,
+            life: 1.48, gravity: .56, sfx: side < 0 ? 'none' : 'pop', soundSize: .46,
+            flashStrength: .09, seed: seed + 13 + j * 3 + side,
+          }, [side * this.wing() * (1 - .27 * j), cy + .52 + .59 * j, -.2]));
+        }
+      } else pair(at + .73, ring ? .32 : .18, side => this.burst({
+        kind: canopy ? 'willow' : 'peony', colors: [accent, base], count: canopy ? 200 : 148,
+        scale: canopy ? .81 : .62, gravity: canopy ? 1.23 : .76, drag: 1.68, life: canopy ? 2.48 : 1.85,
+        stretch: .21, size: .012, sfx: side > 0 ? 'none' : 'distant', soundSize: .56,
+        flashStrength: .2, seed: seed + 4 + side,
+      }, [side * lean * this.wing() * .84, cy + 1.23 + side * .13, -.21]));
+      push(half - .83, () => this.launchRocket(half - .83, .83, lean * this.wing(), cy - 1.36,
+        0, cy + 1.52, { alpha: .68, width: .014, life: .58, seed: seed + 6 }, accent));
+      push(half, () => this.burst({
+        kind: ring ? 'ring' : canopy ? 'chrysanthemum' : 'saturn', colors: [accent, tip],
+        count: canopy ? 405 : 314, streamers: canopy ? 31 : undefined, scale: canopy ? 1.19 : .87,
+        size: .012, stretch: .23, life: 2.09, gravity: .51, drag: 1.67, ringTilt: i === 7 ? .04 : 1.02,
+        ringRoll: -.34 * lean, flashStrength: .32, sfx: 'boom', soundSize: .88, seed: seed + 7,
+      }, [0, cy + 1.52, 0]));
+      if (canopy) {
+        push(half + .23, () => this.burst({ kind: 'peony', colors: [base], count: 150, scale: .48,
+          size: .012, gravity: .37, life: 1.32, flashStrength: .15, sfx: 'none', soundSize: .4, seed: seed + 8,
+        }, [0, cy + 1.52, 0]));
+      }
+      // Stepped comets climb from below the type. The longest fans fold
+      // back down the edges of the frame instead of raining on the caption.
+      pair(half + .72, .17, side => fireFan(this.env, [side * this.wing(), cy - 1.28, 0], {
+        colors: canopy ? gold : [tip, base], arms: canopy ? 16 : 10, axis: (i === 3 ? .11 : -.045) * side,
+        spread: i === 3 ? .54 : canopy ? .81 : .58, speed: canopy ? 5.8 : 4.5, life: canopy ? 2.6 : 2,
+        gravity: 2.18, drag: 1.29, seed: seed + 10 + side,
+      }));
+    });
+  }
+
   private buildYearCues() {
     const out: Cue[] = [];
     const push = (t: number, fn: () => void) => out.push({ t, fn });
+    this.yearSalutes(push);
     YEAR_WEEKS.forEach((w, i) => {
       const t = YEAR_WEEK_START(i);
       const { mood, shell, score } = weekPortraits[i];
       const [x0, y0] = this.dialNode(i);
       const ruler = w.week === 47;
       const tBurst = t + (ruler ? 1 : .18);
-      const [x, y] = w.week === 14 ? [.57, DIAL_CY + .36]
-        : w.week === 15 ? [-.55, DIAL_CY - .28]
-        : ruler ? [DIAL_RX * .68, DIAL_CY] : [0, DIAL_CY];
+      const [x, y] = w.week === 14 ? [.57, DIAL_CY + 1.74]
+        : w.week === 15 ? [-.55, DIAL_CY + 1.19]
+        : ruler ? [DIAL_RX * .68, DIAL_CY + 1.42] : [0, DIAL_CY + 1.48];
       const warm = mood === 'joy' || mood === 'hope';
       const ink = YEAR_CATS[w.category].colors[0];
       const colors = warm ? ['#FFB454', w.category === 'sport' ? '#FF665A' : ink]
@@ -167,7 +275,7 @@ export class Director {
               // A receding wave, a parting seam, or the quiet arc of rain.
               const ridge = earth ? .26 * Math.sin(u * 4.8 + j * .28)
                 : fault ? .42 * Math.abs(u) - .17 : .16 - .53 * u * u;
-              s.x = u * 1.04; s.y = DIAL_CY + .32 + ridge + rand() * .19;
+              s.x = u * 1.04; s.y = DIAL_CY + 1.69 + ridge + rand() * .19;
               s.z = rand() * .5 - .25; s.vx = fault ? Math.sign(u) * .32 : -.045 - .04 * rand();
               s.vy = -.24 - .88 * rand(); s.vz = 0;
               s.life = .87 + rand() * .48; s.cool = .74; s.size = .008 + .006 * rand(); s.seed = rand();
@@ -178,50 +286,53 @@ export class Director {
         }
         return;
       }
-      if (!ruler && !eclipse) {
-        // An inward spark from the *actual* week marker. No launch crosses
-        // the lower third. Voyager uses its own 24-hour path instead.
-        const start = weekPortraits[i - 1]?.mood === 'quiet' ? t : t - .11;
-        push(start, () => this.launchRocket(start, tBurst - start, x0, y0, x, y,
-          { width: .012, alpha: .7, heat: .72, life: .27, seed: i * .71 + .3 }, colors[0]));
-      }
+      // Small weekly glints belong to the dial. Reserve the middle of the
+      // frame for the much slower monthly cut, including on narrow phones.
+      push(t, () => this.singlePoint(x0, y0, ink, .019, .61));
       if (score || w.week === 53) {
         push(tBurst, () => {
-          if (score) scoreSalute(this.renderer.sparks, w.week, DIAL_CY, this.countScale);
-          else farewellHeart(this.renderer.sparks, DIAL_CY, this.countScale);
-          this.playSfx(w.week === 53 ? 'shimmer' : 'boom', { size: .71 });
+          if (score) scoreSalute(this.renderer.sparks, w.week, y, this.countScale);
+          else farewellHeart(this.renderer.sparks, y, this.countScale);
+          this.playSfx('shimmer', { size: .56 });
         });
         return;
       }
       if (lunar) {
         const reverse = w.week === 15;
-        push(t + .09, () => this.yearArc(74, 0, DIAL_CY, .85,
+        push(t + .09, () => this.yearArc(74, this.upperSkyX(), DIAL_CY + 1.48, .85,
           reverse ? 1.18 : -.9, reverse ? 4.36 : 2.05, '#93CEFF', .0075, 1.19));
       }
+      if (ruler) {
+        for (let tick = 0; tick <= 24; tick++) {
+          push(t + .06 + tick * .94 / 24, () => this.singlePoint(x * (tick / 12 - 1),
+            y, tick % 6 ? '#65C4FF' : '#FFE4BD', tick % 6 ? .008 : .017, 1.18 - tick * .03));
+        }
+      }
+      if (!w.major && !lunar && !ruler && !eclipse) return;
       const kind = lunar ? 'star' : (ruler ? 'palm' : shell);
       // Crossettes subdivide into 22 sparks each. Size by branch count,
       // not by total particles, to avoid burying the next beat in embers.
       const count = kind === 'crossette' ? 14 : kind === 'palm' ? 42 :
-        lunar ? 96 : eclipse ? 158 : w.major ? 325 : 240;
+        lunar ? 96 : eclipse ? 158 : 179;
       const def: ShellDef = {
         kind, colors: eclipse ? ['#FFB94F', '#FFF3C9'] : colors, count,
-        scale: lunar ? .41 : ruler ? .28 : eclipse ? .48 : w.scale * (w.major ? 1.34 : 1.62),
+        scale: lunar ? .41 : ruler ? .28 : eclipse ? .48 : w.scale * .66,
         size: lunar || ruler ? .009 : .012, life: lunar ? 1.08 : ruler ? .69 : w.week === 46 ? 1 : 1.52, drag: 2.5,
         gravity: eclipse ? .14 : .46, turbulence: .16, stretch: .095,
         ringTilt: eclipse ? 0 : kind === 'saturn' ? 1.25 : .53, ringRoll: (i % 2 ? .39 : -.31),
         hollow: eclipse ? .37 : 0, glitter: .11, flashStrength: eclipse ? .02 : .11,
         splitDelay: .34,
-        sfx: lunar || ruler ? 'shimmer' : w.major ? 'boom' : 'distant',
-        soundSize: w.major ? .8 : .54, seed: 26000 + i * 97,
+        sfx: lunar || ruler ? 'shimmer' : 'none',
+        soundSize: .5, seed: 26000 + i * 97,
       };
-      push(tBurst, () => this.burst(def, [x, y, 0]));
+      push(tBurst, () => this.burst(def, [x + (ruler ? 0 : this.upperSkyX()), y, 0]));
     });
     // All 53 trails meet two seconds into the coda. One shell takes the
     // place of every marker before the whole scene fades to moonlight.
     push(YEAR_OUTRO_START + 2, () => this.burst({
-      kind: 'chrysanthemum', colors: ['#FFE6B6', '#FFB45D'], count: 420,
-      scale: 1.61, life: 2.58, drag: 1.72, hollow: .18, gravity: .78,
-      glitter: .18, size: .01, stretch: .16, flashStrength: .24,
+      kind: 'chrysanthemum', colors: ['#FF9B45', '#FFE6B6'], count: 848, streamers: 53,
+      scale: 1.84, life: 2.58, drag: 1.72, hollow: .18, gravity: .78,
+      glitter: .18, size: .013, stretch: .29, flashStrength: .24,
       sfx: 'bigboom', soundSize: 1.22, seed: 88001,
     }, [0, DIAL_CY, 0]));
     this.yearCues = out.sort((a, b) => a.t - b.t);
@@ -254,16 +365,15 @@ export class Director {
     const t = this.time;
     const f = defaultFrame();
     f.time = t; f.realDtSafe = this.lastDtReal;
-    // Keep the dial at 36% of the portrait's height across aspect ratios.
-    // The matching UI labels live in .year-orbit; one world unit projects
-    // to min(100vw / 4.1, 100vh / 7.4) / .985.
+    // Keep the fireworks centred at 43% of the frame on every screen.
+    // One world unit projects to min(100vw / 4.1, 100vh / 7.4) / .985.
     const cam = this.baseCam();
     cam.dist *= .985;
-    cam.y = DIAL_CY - .28 * cam.dist * this.tanHalfFov(cam.fov);
+    cam.y = DIAL_CY - .14 * cam.dist * this.tanHalfFov(cam.fov);
     f.cam = cam;
     const stars: StarState = { ...f.stars, intensity: .52, twinkle: .58, tint: [.44, .74, 1], tint2: [1, .8, .64], parallax: [this.swayX * .014, t * .00049] };
     const post = defaultPost();
-    post.bloomStrength = .41; post.reflect = .76; post.exposure = .92; post.saturation = 1.08;
+    post.bloomStrength = .45; post.reflect = .84; post.exposure = .95; post.saturation = 1.21;
     const glowsOut: GlowItem[] = [];
     for (const g of this.glows) {
       const age = t - g.t0;
@@ -274,7 +384,7 @@ export class Director {
     this.flashes = this.flashes.filter((fl) => t - fl.t0 < 1.3);
     let fa = 0; let fc: [number, number, number] = [1, 0.92, 0.82];
     for (const fl of this.flashes) { const age = t - fl.t0; if (age < 0 || age > 1.2) continue; fa += fl.amount * Math.exp(-age / 0.11); if (fl.amount > 0.2) fc = fl.color; }
-    post.flash = Math.min(0.3, fa); post.flashColor = fc;
+    post.flash = Math.min(.045, fa); post.flashColor = fc;
     for (const r of this.rockets) { if (!r.done && r.cu < 1) glowsOut.push({ pos: [r.cx, r.cy, 0], size: 0.28, color: [1.0, 0.9, 0.72], alpha: 0.28, rays: 0.6 }); }
     const intro = t < YEAR_INTRO;
     const coda = t - YEAR_OUTRO_START;
@@ -286,23 +396,23 @@ export class Director {
     const ruler = !intro && week === 47;
     f.dial = {
       progress: p, alpha: fade, center: [DIAL_CX, DIAL_CY], rxWorld: DIAL_RX, ryWorld: DIAL_RY,
-      colors: this.dialColors, pulse: ruler ? .42 : intro || coda > 0 ? 1.04 : .86,
-      gather: clamp(coda / 2, 0, 1), lightDay: ruler ? clamp((age - .06) / .94, 0, 1) : -1,
+      colors: this.dialColors, pulse: intro || coda > 0 ? .93 : .58,
+      gather: clamp(coda / 2, 0, 1), lightDay: -1,
     };
     if (!intro && (week === 14 || week === 15)) {
       // The launch crosses a bright limb, then slips behind the far side.
       const k = clamp((age + (week === 14 ? 0 : WEEK_DUR)) / (2 * WEEK_DUR), 0, 1);
-      f.bodies.moon = { world: [0, DIAL_CY], radius: .54 + .09 * k,
+      f.bodies.moon = { world: [this.upperSkyX(), DIAL_CY + 1.48], radius: .54 + .09 * k,
         light: [-.74, .48, -.47 + k * .72], earthshine: .85,
         intensity: smoothstep(0, .08, k) * (1 - smoothstep(.86, 1, k)) };
     }
     if (!intro && week === 33) {
-      f.bodies.eclipse = { world: [0, DIAL_CY], radius: .46,
+      f.bodies.eclipse = { world: [this.upperSkyX(), DIAL_CY + 1.48], radius: .46,
         corona: .63 * smoothstep(.03, .28, age), diamond: 1 - smoothstep(.24, .86, age), tintShift: .28 };
     }
     f.stars = stars; f.post = post;
-    f.trail = { tau: ruler || (!intro && week === 46) ? .14 : .31, soft: .24, drift: [0, 0] };
-    f.sparkOpts = { sizeScale: .91, stretchScale: 1.05, gain: .88 };
+    f.trail = { tau: ruler ? .24 : .43, soft: .11, drift: [0, 0] };
+    f.sparkOpts = { sizeScale: 1.06, stretchScale: 1.19, gain: 1.19 };
     f.glows = glowsOut;
     return f;
   }
@@ -519,7 +629,62 @@ export class Director {
     this.addCue(t, () => this.playSfx('crackle', { size, pan: clamp(x / 2.4, -0.8, 0.8) }));
   }
 
+  /** Comets light behind the score's existing attacks. These layers have
+   * no independent sound, flash or haptics, including on a dropped frame. */
+  private stageFans() {
+    const gold = ['#FFE8AE', '#FF9439', '#F15B1D'];
+    const ice = ['#BBF2FF', '#368CFB', '#56D9FF'];
+    const mint = ['#CEFFE9', '#23DD98', '#10AB96'];
+    const red = ['#FFE3B0', '#FF4B34', '#E51F44'];
+    const bank = (at: number, x: number, y: number, colors: string[], arms: number, axis: number,
+      spread: number, speed: number, life: number, gravity: number, drag = 1.26) => {
+      const seed = Math.round((at + x) * 1000);
+      this.addCue(at, () => fireFan(this.env, [x, y, 0], { colors, arms, axis, spread, speed, life, gravity, drag, seed }));
+    };
+    const fromDeck = (at: number, p: 0 | 1 | 2, colors: string[], axis: number, speed: number) => {
+      bank(at, PORTS[p][0], PORTS[p][1], colors, 13, axis, .97, speed, 2.44, 2.77);
+      this.addCue(at, () => {
+        this.ignition[p] = at;
+        // A wide screen can hold a counter-fan outside each roof. Launch
+        // off the same charge so all three diagonals meet at the water.
+        const wing = this.wing();
+        if (p === 1 || wing < 2.9) return;
+        fireFan(this.env, [...PORTS[p], 0], {
+          colors: p === 0 ? [...colors, ...gold] : [...gold, ...colors], arms: 17,
+          axis: (p - 1) * .87, spread: .69, speed: 3.8 + wing * 1.05,
+          life: 2.86, gravity: 2.76, drag: 1.16, seed: Math.round(at * 1000) + p,
+        });
+      });
+    };
+    for (const side of [-1, 1]) {
+      // A silver horseshoe unfolds on either side of the returning signal.
+      bank(28.54, 0, 3.88, ice, 18, side * 1.04, 1.16, 3.8, 3.66, 2.2);
+      // 24 jets per stand, rising outside the numbers on the scoreboard.
+      bank(45.04, side * 1.49, 1.46, side < 0 ? mint : gold, 24, side * .11, .59, 5.56, 2.55, 2.25);
+      bank(52.2 + .17 * side, side * 1.47, 1.53, mint, 13, -side * .41, .93, 5.62, 2.81, 2.43);
+      // Two blue spindles surround the vortex, then fall into its sink.
+      bank(124.22, 0, 3.35, ice, 14, side * .67, .78, 3.76, 2.49, 1.64);
+    }
+    bank(55.62, 0, 3.9, gold, 39, 0, 3.14, 3.95, 3.7, 2.95);
+    bank(74.6, 0, ECLIPSE.cy, gold, 46, 0, 3.3, 4.39, 3.52, 2.78);
+    // The beam still owns the left half as the twenty-fourth hour lands.
+    bank(98.81, .68, 3.95, ice, 24, .07, 2.19, 3.12, 3.32, 1.84);
+    // Let the first impact climb from the quays. Keep all three decks
+    // dark while the dedication is being read and on the last solo lift.
+    fromDeck(T.detonate + .16, 0, gold, .19, 5.95);
+    fromDeck(T.detonate + .16, 2, gold, -.19, 5.95);
+    fromDeck(T.detonate + .47, 1, red, 0, 4.28);
+    fromDeck(146.97, 0, ice, .42, 5.16);
+    fromDeck(147.12, 1, gold, 0, 4.73);
+    fromDeck(147.31, 2, ice, -.42, 5.16);
+    bank(149.25, -.18, 5.98, gold, 42, 0, 3.58, 3.63, 2.17, 3.26);
+    fromDeck(152.34, 1, gold, 0, 6.67);
+    fromDeck(152.53, 0, red, .35, 5.64);
+    fromDeck(152.62, 2, red, -.35, 5.64);
+  }
+
   private buildCues() {
+    this.stageFans();
     // ================= PROLOGUE 0–10 =================
     this.addCue(0.5, () => this.launchRocket(0.5, 1.55, -0.35, 0.05, 0.05, 3.55, { tint: [1, 0.86, 0.62], width: 0.022 }, '#FFD9A0'));
     this.addCue(2.05, () => {
@@ -548,7 +713,7 @@ export class Director {
       this.artRibbonB = this.renderer.ribbons.spawn({ tint: [1, 0.82, 0.54], width: 0.019, alpha: 1, heat: 1, life: 1.3, seed: 4.1 }, ...artemisPath(true, 0), 0);
     });
     this.addCue(21.6, () => { this.artRibbonB?.stop(); });
-    this.B(18.95, { kind: 'chrysanthemum', colors: ['#80CAFF', '#EAF6FF'], count: 580, streamers: 41, scale: 1.25, life: 2.6, gravity: 0.52, drag: 1.18, sfx: 'bigboom', soundSize: 1.45 }, -0.65, 4.08);
+    this.B(18.95, { kind: 'chrysanthemum', colors: ['#3689FA', '#C4F2FF'], count: 634, streamers: 41, scale: 1.35, hollow: .17, life: 2.6, gravity: 0.52, drag: 1.18, sfx: 'bigboom', soundSize: 1.45 }, -0.65, 4.08);
     this.sm(18.95, 19.48, 0.3);
     this.crackleAt(19.25, -0.65, 4.08, 0.82);
     this.B(21.6, { kind: 'ring', colors: [...COL.ice], count: 160, scale: 0.61, hollow: 0.23, life: 1.7, gravity: 0.08, sfx: 'shimmer', soundSize: 0.7 }, ...ARTEMIS_EARTH);
@@ -558,7 +723,7 @@ export class Director {
     this.RB(25.4, 0.7, 3.45, { kind: 'ring', colors: [...COL.ice], count: 290, scale: 0.95, life: 2.4, drag: 1.55, ringTilt: 0.3, sfx: 'boom', soundSize: 0.95 });
     this.addCue(25.4, () => this.burst({ kind: 'peony', colors: [...COL.pearl], count: 140, scale: 0.42, life: 1.8, drag: 1.9, sfx: 'none' }, [0.7, 3.45, 0]));
     this.RB(26.9, -0.5, 4.0, { kind: 'crossette', colors: ['#BFE4FF', '#FFF4E2'], count: 26, scale: 0.9, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 });
-    this.RB(28.5, 0.0, 3.88, { kind: 'peony', colors: [...COL.silver], count: 560, scale: 1.22, life: 2.8, drag: 1.45, glitter: 0.16, sfx: 'bigboom', soundSize: 1.5 });
+    this.RB(28.5, 0.0, 3.88, { kind: 'chrysanthemum', colors: ['#F5B348', '#CBF1FF'], count: 594, streamers: 33, hollow: .29, scale: 1.56, life: 2.8, drag: 1.45, glitter: 0.16, sfx: 'bigboom', soundSize: 1.5 });
     this.addCue(28.5, () => this.burst({ kind: 'willow', colors: [...COL.gold], count: 300, scale: 0.85, life: 3.6, gravity: 1.1, drag: 1.95, sfx: 'none' }, [0.0, 3.88, 0]));
     this.pistil(28.5, 0.0, 3.88, [...COL.ice], 0.4);
     this.sm(28.5, 28.98, 0.3);
@@ -642,10 +807,10 @@ export class Director {
         this.playSfx('bigboom', { size: 1.48, pan: 0.3 * Math.cos(axis) });
         this.haptic([16, 24, 28]);
       });
-      flare(t, axis, 174, 1.24);
-      flare(t + 0.14, axis + Math.PI, 128, 1.03);
-      flare(t + 0.36, 2.14, 72, 0.73);
-      flare(t + 0.57, -1.45, 60, 0.91);
+      flare(t, axis, 276, 1.57);
+      flare(t + 0.14, axis + Math.PI, 184, 1.24);
+      flare(t + 0.36, 2.14, 112, 1.12);
+      flare(t + 0.57, -1.45, 94, 1.19);
       this.addCue(t + 0.05, () => this.playSfx('shimmer', { size: 1.1 }));
     }
     this.sm(66, 66.95, 0.22);
@@ -699,17 +864,17 @@ export class Director {
     this.RB(121.8, -0.7, 3.6, { kind: 'crossette', colors: ['#6FE6FF', '#FFD9A0'], count: 28, scale: 0.9, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 });
     this.RB(122.6, 0.7, 3.6, { kind: 'crossette', colors: ['#8E9BFF', '#BFEFFF'], count: 28, scale: 0.9, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 });
     this.RB(124.2, 0, 3.35, { kind: 'spiral', colors: [...COL.cyber], count: 520, scale: 1.28, life: 2.8, drag: 1.45, ringTilt: 0.45, sfx: 'bigboom', soundSize: 1.45 });
-    this.addCue(124.2, () => this.burst({ kind: 'ring', colors: ['#6FE6FF', '#FFFFFF'], count: 300, scale: 1.32, life: 2.5, drag: 1.5, ringTilt: 0.16, sfx: 'none' }, [0, 3.35, 0]));
+    this.addCue(124.2, () => this.burst({ kind: 'ring', colors: ['#39D2FF', '#8176FC'], count: 300, scale: 1.46, hollow: .78, life: 2.5, drag: 1.5, ringTilt: 0.16, sfx: 'none' }, [0, 3.35, 0]));
     this.RB(125.4, 0, 3.45, { kind: 'peony', colors: ['#FFFFFF', '#FFD9A0'], count: 420, scale: 0.95, life: 2.4, drag: 1.55, glitter: 0.16, sfx: 'boom', soundSize: 1.05 });
 
     // ================= FINALE 130+ =================
     this.addCue(T.detonate, () => {
       const O: [number, number, number] = [SINGULARITY[0], SINGULARITY[1], SINGULARITY[2]];
-      this.burst({ kind: 'peony', colors: ['#FFF6E6', '#FFE2B8'], count: 228, scale: 1.8, life: 2.8, drag: 1.35, turbulence: 0.34, stretch: 0.12, glitter: 0.18, sfx: 'bigboom', soundSize: 2.4 }, O);
-      this.burst({ kind: 'willow', colors: [...COL.gold], count: 380, scale: 1.3, life: 4.2, gravity: 1.08, drag: 1.85, sfx: 'none' }, O);
-      this.burst({ kind: 'ring', colors: ['#FFF1D6', '#FFD9A0'], count: 300, scale: 1.68, life: 2.8, drag: 1.42, ringTilt: 0.12, sfx: 'none' }, O);
-      this.burst({ kind: 'ring', colors: ['#FFFFFF', '#FFE6C2'], count: 260, scale: 1.25, life: 2.4, drag: 2.6, stretch: 0.02, ringTilt: 0.5, ringRoll: 0.4, sfx: 'none' }, O);
-      this.flashes.push({ t0: this.time, amount: 0.14, color: [1, 0.95, 0.85] });
+      this.burst({ kind: 'chrysanthemum', colors: ['#FF7926', '#FFE99F'], count: 874, streamers: 46, scale: 2.17, hollow: .42, life: 2.8, drag: 1.35, turbulence: 0.34, stretch: 0.29, glitter: 0.18, sfx: 'bigboom', soundSize: 2.4 }, O);
+      this.burst({ kind: 'willow', colors: ['#FF442E', '#FD8734'], count: 320, scale: 1.3, life: 4.2, gravity: 1.08, drag: 1.85, sfx: 'none' }, O);
+      this.burst({ kind: 'ring', colors: ['#FFCD67', '#FF9A36'], count: 270, scale: 1.68, hollow: .96, life: 2.8, drag: 1.42, ringTilt: 0.12, sfx: 'none' }, O);
+      this.burst({ kind: 'ring', colors: ['#7AD7FF', '#3890FF'], count: 235, scale: 1.25, hollow: .69, life: 2.4, drag: 2.6, stretch: 0.02, ringTilt: 0.5, ringRoll: 0.4, sfx: 'none' }, O);
+      this.flashes.push({ t0: this.time, amount: .048, color: [1, .72, .44] });
       this.haptic([30, 40, 60]);
     });
     this.sm(T.detonate, T.detonate + 0.95, 0.2);
@@ -732,6 +897,10 @@ export class Director {
         target = undefined;
         this.burst(shell, [x, y1, 0]);
         if (hero) {
+          // A long gold canopy opens from the actual, viewport-adjusted
+          // apex. Its loud report belongs only to the 53-ray main shell.
+          fireFan(this.env, [x, y1, -.08], { colors: ['#FFF1AC', '#FFB640', '#E16C19'],
+            arms: 45, axis: 0, spread: 3.53, speed: 4.41, life: 4.58, gravity: 3.31, drag: 1.32, seed: 15225 });
           this.schedule(0.22, () => this.burst({ kind: 'peony', scale: 0.71, count: 156,
             colors: ['#ff5246', '#ffa059'], drag: 2.28, stretch: 0.12, life: 1.15,
             sfx: 'none', flashStrength: 0.05 }, [x, y1, 0]));

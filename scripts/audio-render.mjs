@@ -24,7 +24,7 @@ try {
     const { AudioEngine } = await import('/src/audio/engine.ts');
     const { Director } = await import('/src/show/director.ts');
     const { LETTER, TOTAL_DURATION, T, legacyToGlobal, globalToLegacy } = await import('/src/show/timeline.ts');
-    const rate = 24000;
+    const rate = 48000;
     const ctx = new OfflineAudioContext(2, Math.ceil((TOTAL_DURATION + 2) * rate), rate);
     const engine = new AudioEngine();
     engine.ctx = ctx;
@@ -54,6 +54,7 @@ try {
     director.haptic = noop;
     await director.startShow(0);
     await Promise.resolve();
+    if (engine.orchestra.size !== 3) throw new Error('Missing orchestral movement');
     if (engine.recordings.size !== LETTER.length) throw new Error('Incomplete narration');
     for (const [i, cue] of LETTER.entries()) {
       const buffer = await engine.recordings.get(i);

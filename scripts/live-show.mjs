@@ -57,7 +57,7 @@ try {
         samples.push([now, s.globalTime, clock - s.time, s.resScale]);
         if (e.audio.voiceLevel > .01) {
           const line = document.querySelector('#captions .cap.visible');
-          if (s.phase === 'year') speech.add(s.time < 3.4 ? 'intro' : 'outro');
+          if (s.phase === 'year') speech.add(s.time < 3.4 ? 'intro' : s.time >= 71.24 ? 'outro' : document.querySelector('#month-date').textContent);
           else if (line) speech.add(line.textContent);
         }
         if (s.phase === 'year' && s.time >= 3.4 && s.time < 71.24) weeks.add(1 + Math.floor((s.time - 3.4) / 1.28));
@@ -81,7 +81,7 @@ try {
   assert.equal(audio, 'running');
   assert(state.globalTime >= end);
   if (start === 0 && end >= 76.14) assert.equal(weeks, 53);
-  if (start === 0 && end >= 220.14) assert.equal(result.voiced, 20);
+  if (start === 0 && end >= 220.14) assert.equal(result.voiced, 32);
   assert(summary.p99DriftMs < 40);
 } finally {
   await browser.close();

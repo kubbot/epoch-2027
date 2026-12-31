@@ -29,6 +29,8 @@ export interface ShellDef {
   flat?: number;
   /** Group a chrysanthemum into loose sheaves of burning stars. */
   streamers?: number;
+  /** Reduce the reach of streamers aimed down towards a caption. */
+  lowerScale?: number;
   splitDelay?: number;
 }
 
@@ -47,6 +49,47 @@ const gauss = (r: () => number) => {
 };
 
 function pick<T>(arr: T[], r: () => number): T { return arr[Math.floor(r() * arr.length) % arr.length]; }
+
+/** A bank of comets in a single upload. Angles are measured from the zenith.
+ * The head, tail and falling grains share a trajectory, with the lighter
+ * grains losing momentum first. Keep every arm when quality drops. */
+export function fireFan(env: FXEnv, origin: [number, number, number], opts: {
+  seed: number; colors: string[]; arms: number; axis: number; spread: number;
+  speed: number; life: number; gravity: number; drag: number;
+}) {
+  const rand = mulberry32(opts.seed);
+  const colors = opts.colors.map(hexToLinear);
+  const grains = Math.round(15 * env.countScale);
+  const [x, y, z] = origin;
+  let vx = 0, vy = 0, vz = 0, mass = 1;
+  let tint = colors[0];
+  env.sparks.spawn(opts.arms * grains, (i, s) => {
+    const head = i % grains === 0;
+    if (head) {
+      const theta = opts.axis + opts.spread * ((i / grains + .2 + .6 * rand()) / opts.arms - .5);
+      const speed = opts.speed * (.84 + .28 * rand());
+      vx = Math.sin(theta) * speed;
+      vy = Math.cos(theta) * speed;
+      vz = (rand() - .5) * speed * .67;
+      mass = .88 + .23 * rand();
+      tint = pick(colors, rand);
+    }
+    const u = head ? 1 : .29 + .7 * Math.sqrt(rand());
+    const scatter = .019 + .13 * (1 - u);
+    s.x = x; s.y = y; s.z = z;
+    s.vx = vx * u + gauss(rand) * scatter;
+    s.vy = vy * u + gauss(rand) * scatter;
+    s.vz = vz * u + gauss(rand) * scatter;
+    s.life = opts.life * (.86 + rand() * .28) * (head ? 1 : u ** 1.35);
+    s.seed = rand(); s.cool = .78 + .24 * rand();
+    s.size = head ? .019 : .006 + .0065 * rand();
+    [s.r, s.g, s.b] = head ? colors[0] : tint;
+    s.turb = .065 + .17 * rand(); s.buoy = 0;
+    s.drag = opts.drag * mass * (1.18 - .18 * u);
+    s.grav = opts.gravity * (.92 + .18 * rand());
+    s.stretch = head ? .34 : .13 + .15 * rand();
+  });
+}
 
 export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, number] = [0, 3.6, 0]) {
   const seed = def.seed ?? ((Math.random() * 0xffffffff) >>> 0);
@@ -103,7 +146,7 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
     // behind its head, cool independently and bow in the prevailing wind.
     const arms = Array.from({ length: def.streamers }, (_, i) => {
       const a = (i + rand() * 0.63) * 2 * Math.PI / def.streamers!;
-      const z = (rand() - 0.5) * 1.48;
+      const z = (rand() - 0.5) * 1.48 * (def.flat ?? 1);
       const v = v0 * (1.01 + rand() * 0.33) / Math.sqrt(1 + z * z);
       return { a, z, v, col: pick(colors, rand), mass: 0.85 + rand() * 0.3 };
     });
@@ -112,10 +155,12 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
       const head = i < arms.length;
       const u = head ? 1 : 0.33 + 0.66 * Math.sqrt(rand());
       const a = arm.a + gauss(rand) * (0.009 + 0.038 * (1 - u));
-      const speed = arm.v * u;
-      putBase(s, ox, oy, oz, Math.cos(a) * speed, Math.sin(a) * speed,
+      const dx = Math.cos(a), dy = Math.sin(a);
+      const reach = 1 + Math.min(dy, 0) * (1 - (def.lowerScale ?? 1));
+      const speed = arm.v * u * reach;
+      putBase(s, ox + dx * hollow, oy + dy * hollow, oz, dx * speed, dy * speed,
         speed * arm.z, head ? colors[1] ?? arm.col : arm.col);
-      s.life *= head ? 1.16 : Math.pow(u, 1.7);
+      s.life *= reach * (head ? 1.16 : Math.pow(u, 1.7));
       s.size *= head ? 1.45 : 0.53 + 0.32 * rand();
       s.drag = drag * arm.mass * (1.09 - u * 0.17);
       s.stretch *= head ? 1.05 : 0.54;

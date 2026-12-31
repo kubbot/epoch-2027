@@ -1,7 +1,7 @@
 import './styles.css';
 import { Renderer, type Quality } from './engine/renderer';
 import { Director } from './show/director';
-import { AudioEngine } from './audio/engine';
+import { AudioEngine, preloadOverture } from './audio/engine';
 import { preloadLetter } from './audio/letter';
 import { buildShapeLayers } from './show/shapes';
 import { UI } from './ui/app';
@@ -40,6 +40,7 @@ async function boot() {
     return;
   }
   const audio = new AudioEngine();
+  void preloadOverture().catch(() => undefined);
   void preloadLetter().catch(() => undefined);
   const countScale = quality === 'high' ? 1 : quality === 'medium' ? 0.84 : 0.64;
   const director = new Director(renderer, audio, countScale);

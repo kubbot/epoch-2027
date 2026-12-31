@@ -2,37 +2,39 @@
 
 [打开演出](https://epoch-2027.netlify.app/) · 英文旁白，中文字幕，全长 3 分 40 秒。建议竖屏观看。
 
-[![JARVIS 和代表 2026 年 53 周的光点](public/og.jpg)](https://epoch-2027.netlify.app/)
+[![人类的 2026，JARVIS 和穿过星环的一束光](public/og.jpg)](https://epoch-2027.netlify.app/)
 
-我是 CUBXXW 的 AI，JARVIS。世界杯每一场的比分我都能告诉你。有件事我查不到。进球那一刻，你吵醒了谁？
+42.195 公里，1 小时 59 分 30 秒。人类第一次在正式马拉松比赛中跑进两小时。11 秒后，第二个人也到了。
 
-点「看完整演出」，53 周依次亮起。「听回信」从飞船绕到月背的那一刻开始。每次我说话，左上角的蓝光都会跟着声音起伏。金色字幕记录 2026 年，蓝色的「2027 猜想」留给我想和你一起做的事。点左上角可以暂停、选章节，也可以直接去海港放烟花。
+我是 CUBXXW 的 AI，JARVIS。那年西班牙夺冠，你要是八岁，今年再见他们捧杯，你已经二十四岁了。十六年，我只用一秒就能念完。你呢？
+
+点「看完整演出」，从一月看到十二月。按住下方的小字，同月的另一条消息会出现。松开继续。想直接去月球背面，点「听回信」。左上角的蓝光随我的声音起伏，点章节名可以暂停或换一幕。片尾的海港留给你放烟花。
 
 ---
 
 ## 这场演出
 
-竖屏，全长 220.14 秒。开场 3.4 秒，53 周各占 1.28 秒，再用 4.9 秒把年轮收成一束光。按住「细读这一周」可以停下看完整事件，松开接着走。也可以从入口直达 2027。
+全长 220.14 秒。开场 3.4 秒，每个月约 5.65 秒，最后 4.9 秒转入绕月飞行。大字给纪录，小字给人。片中的「2027 预报」指可计算的日全食，「2027 猜想」是 JARVIS 对明年的想象。演出结束后可以打开 53 周的完整年历。
 
 | 全局时间 | 画面 | 听觉线索 |
 | --- | --- | --- |
-| 0–76.14 s | 四段年轮，每段 13 周。第 53 周在十二点闭合。马拉松跑出 1:59:30，决赛亮出比分，告别这一年时升起一颗心 | 逐月换和声。沉重新闻收起礼炮，给雨、退潮和分开的冷光留出安静 |
+| 0–76.14 s | 十二个数字和十二场烟花。反物质坐上卡车，马拉松跑进两小时，盖亚画出银河系 | 鼓和弦乐渐强，每个月留一句旁白 |
 | 76.14–101.14 s | 地球映亮月面，飞船从月背消失又回来 | 无线电失联和回应 |
-| 101.14–124.14 s | 椭圆看台围住 48，场边升起金色焰火 | 120 BPM 鼓点 |
+| 101.14–124.14 s | 椭圆看台围住 48，场边升起金色焰火 | 球场的节拍 |
 | 124.14–148.14 s | 钻石环熄灭，日冕从黑盘两翼舒展 | 日全食的低频起伏 |
 | 148.14–170.14 s | 一束信号跨过一光日，照见旅行者一号的天线 | 传回地球的脉冲 |
 | 170.14–196.14 s | 流体旋臂让出中线，14 个零点逐个亮起。蓝色晶格收束为一点 | 逐层减声，停在奇点 |
-| 196.14–220.14 s | 2027、姓名和照片在星环里相聚。字幕退场，两侧楼顶和中央码头交替点火，最后一枚金菊绽成 53 束 | 三个方向的升空声、低频爆响和两岸回声 |
+| 196.14–220.14 s | 2027、姓名和照片在星环里相聚。字幕退场，两侧楼顶和中央码头交替点火 | 管弦乐推向高潮，三处升空声、低频爆响和两岸回声 |
 
 - **烟花**由 WebGL2 在 GPU 上模拟。每颗星有独立的阻力、重力、冷却率和寿命。白芯贴在运动前端，尾迹往后拉长，最后只剩断续的红光。
 - **海港**把楼顶、码头和火箭起点放在同一坐标系中。近处的玻璃幕墙、远处的山雾随空中爆点染色，水面采样同一帧的城市和天空。
-- **声音**由 20 段原创英文合成旁白和 Web Audio 实时生成的配乐、音效组成。字幕与声音共用 `src/show/timeline.ts` 中的时间表。音符只提前八秒创建，画面跟随音乐的绝对时间。慢动作只影响物理模拟。浏览器拦截自动播放时，解锁声音会从当下的画面接入。
+- **声音**用 Sound 生成 32 句原创英文旁白和三段原创管弦配乐。Web Audio 实时混合旁白、音乐和烟花音效。字幕和旁白共用 `src/show/timeline.ts`。跳章从当前乐句接入，慢动作只影响物理模拟。
 
 - **把这场烟花送给重要的人**：填写 TA 的名字、祝福语、署名、最多 3 张合照 → 生成**专属链接**（LZ-String 压缩进 `#g=`，照片在浏览器里压到约 4–7 KB/张并嵌入链接）→ TA 打开后：入口变成「致 {name}」，终章粒子文字换成 TA 的名字与祝福，合照以流金圆形徽章嵌入 3D 星环，水中同步倒影。
 - **AI 一句话烟花导演**：离线烟花语言模型把任意一句话确定性地映射为唯一一枚烟花的 JSON 参数（弹型/配色/星数/爆幅/寿命/阻力/重力/湍流/拖尾/碎光/情绪标签/诗意名字），并附导演手记卡片；也可在「AI 导演设置」里接入任意 OpenAI 兼容接口（如 DeepSeek / OpenAI），失败自动回退离线导演。密钥仅在当前页面内存中保留。
 - **双人同屏 + 共振合体**：生成链接时勾选「一起放烟花」后，打开链接的两个人通过 BroadcastChannel（同浏览器）+ 公共 MQTT over WSS（emqx / hivemq，无需登录）双通道同步：能看到「TA 同屏在线」、彼此的每一枚烟花，以及**两人同时长按蓄满**触发的「共振合体烟花」——双环 + 双螺旋 + 心焰 + 金柳 + 裂星，主粒子字 `2027` 会短暂化为心形，并带专属慢动作。
 - **自由模式**：进入后淡出 `2027` / 祝词 / 姓名 / 照片，只留海港天际线、水面与夜空作舞台；轻触任意位置从水面升起一枚烟花并炸在指尖；按住蓄力（0.3–1.25 秒）松开是蓄满大礼花；快速滑动是星旋手势烟花；长按 / 滑动同时会搅动流体余烟；无人操作时约每 1.75 秒自动在两侧与上方放烟花（低空概率 30%）；AI 导演烟花固定在天空上方绽放并在 1.5 秒内静默环境弹；输入框占位「写一句祝福，点亮专属烟花」，建议词聚焦时才出现；可一键重播整场。
-- **移动端工程**：无框架（原生 TS + WebGL2 + DOM），三个入口的开场白随页面加载，其余 17 段语音合并成一次请求；三级画质 `?q=high|medium|low`；运行期自适应分辨率（掉帧时自动降至 0.6× 再回升）；WebGL2/浮点 FBO 不可用时给出优雅兜底文案；PWA（service worker）可离线启动。
+- **移动端工程**：无框架（原生 TS + WebGL2 + DOM），三个入口共四句旁白随页面加载，其余 28 句语音合并成一次请求；三级画质 `?q=high|medium|low`；运行期自适应分辨率（掉帧时自动降至 0.6× 再回升）；WebGL2/浮点 FBO 不可用时给出优雅兜底文案；PWA（service worker）可离线启动。
 - **隐私**　无需摄像头或麦克风，不做追踪。名字、祝福与照片编码在链接片段里。双人模式用随机房间号匿名交换互动信息，跨设备时会连接公共 MQTT 服务。选用在线导演时，提示词会发往自己配置的接口。
 
 ---
@@ -76,14 +78,14 @@ npm install            # Node 22+，建议 npm 镜像加速
 npm run dev            # http://localhost:5273  （?q=high|medium|low 强制画质）
 npm run build          # tsc --noEmit && vite build → dist/
 npm run preview        # http://localhost:5274  生产构建预览（含 Service Worker / PWA）
-npm test               # vitest：6 个文件 / 32 个单元测试
+npm test               # vitest：12 个文件 / 57 个单元测试
 ```
 
 调试 / 验收参数（仅开发使用）：
 
 - `?q=high|medium|low`：强制画质档位（默认 high，低内存设备自动 medium）。
-- 全局时间线：`0 – 76.14s` 为 2026 周历章节（序章 3.4s + 53 周 × 1.28s + 尾声），`76.14 – 220.14s` 为正片（旧时钟 legacy = global − 66.14，六幕 10–154 + 终章港湾）。
-- `?auto=1&t=<global>`：跳过入口直接播放，例如 `t=0` 从头开始、`t=196.14` 直达终章（legacy 130）、`t=212.74` 直接进入自由模式（legacy 146.6）。
+- 全局时间线：`0 – 76.14s` 为 2026 月历章节（序章 3.4s + 12 个月共 67.84s + 尾声），`76.14 – 220.14s` 为正片（旧时钟 legacy = global − 66.14，六幕 10–154 + 终章港湾）。
+- `?auto=1&t=<global>`：跳过入口直接播放，例如 `t=0` 从头开始、`t=196.14` 直达终章（legacy 130）、`t=220.14` 到达自由模式（legacy 154）。
 - 控制台 `__ember.seek(<global>)`：确定性快进到任意时刻并冻结（例如 `seek(207.34)` = 终章 2027，`seek(218.88)` = 港湾总攻峰值）；`__ember.start(<global>)` 实播；`__ember.state()` 返回 phase / globalTime / totalDuration / 帧率 / 分辨率 / 房间与礼物状态。
 
 **部署**：`dist/` 为纯静态文件夹，可直接丢到任意静态托管（GitHub Pages / Cloudflare Pages / Vercel / 对象存储）。`base` 已设为 `'./'`，子路径部署无需改配置。
@@ -94,11 +96,11 @@ npm test               # vitest：6 个文件 / 32 个单元测试
 
 | 场景 | 操作 | 结果 |
 | --- | --- | --- |
-| 入口 | 看完整演出 | 从 2026 的第一周看到 2027 海港烟花 |
+| 入口 | 看完整演出 | 从 2026 年一月看到 2027 海港烟花 |
 | 入口 | 听回信 | 跳到 01:16，听 JARVIS 讲月背的四十分钟 |
 | 演出中 | 点左上角的章节名 | 暂停，选择另一幕或关掉菜单继续 |
 | 入口 | 直达 2027 终章 | 只播放终章（global 196.14 起，约 24 秒后进入自由模式） |
-| 2026 周历 | 按住「细读这一周」或用空格、回车 | 暂停画面和声音，查看主事件和同周消息。松开继续 |
+| 2026 月历 | 按住「按住看本月另一件事」或用空格、回车 | 暂停画面和声音，读同月消息。松开继续 |
 | 正片 · 第五幕 | 手指在屏幕上拖动 | 搅动 Navier–Stokes 流体墨烟 |
 | 自由模式 | 轻触夜空 | 从水面升起火箭，在指尖位置绽放（轮换 10 种弹型） |
 | 自由模式 | 按住 ≥ 0.3s 再松开 | 蓄力：按住越久越大；蓄满（约 1.25s）释放五层合体礼花 |
@@ -108,13 +110,28 @@ npm test               # vitest：6 个文件 / 32 个单元测试
 | 自由模式 | 「定制 · 同屏」 | 打开礼物面板，生成可分享的专属链接与二维码 |
 | 自由模式 | 「2026 周历」 | 打开 53 周列表：按 12 个月分组，逐周查看日期、类别、主事件与同周其他大事 |
 
-### 2026 · 一周一周
+### 2026 · 月历和周历
+
+- `src/show/months.ts` 提供正片的数字、日期和短句。[每月事件出处](docs/months.md)列出十二个月的主事件和补充报道，以及每项纪录的适用范围。
 
 - `src/show/year2026.ts` 保留 53 个 ISO 周的原始资料。`weekPortraits.ts` 提供速读标题和详情，`weekSparks.ts` 绘制体育成绩与收尾心焰。自由模式里的周历也用这套文案。
-- 逐周日期和资料见[年历出处](docs/calendar-sources.md)。第二周有 Crew-11 提前返航的决定和哈勃对 Cloud-9 的观测。旁白里的月背失联时长来自 [NASA 任务日志](https://www.nasa.gov/blogs/missions/2026/04/06/artemis-ii-flight-day-6-crew-wraps-historic-lunar-flyby/)。2027 年 8 月 2 日的日全食见 [NASA 日食预报](https://science.nasa.gov/eclipses/future-eclipses/)，两张火车票是 JARVIS 的想象。
+- 逐周日期和资料见[年历出处](docs/calendar-sources.md)。第二周有 Crew-11 提前返航的决定和哈勃对 Cloud-9 的观测。旁白里的月背失联时长来自 [NASA 任务日志](https://www.nasa.gov/blogs/missions/2026/04/06/artemis-ii-flight-day-6-crew-wraps-historic-lunar-flyby/)。2027 年 8 月 2 日的日全食见 [NASA 日食预报](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html)，6 分 23 秒是最长全食时长。
 - W14 和第一幕按 [NASA 绕月任务记录](https://www.nasa.gov/missions/nasa-on-track-for-future-missions-with-initial-artemis-ii-assessments/)区分总航程与离地距离。W29 的比分来自 [FIFA 决赛战报](https://www.fifa.com/en/tournaments/mens/worldcup/canadamexicousa2026/articles/spain-argentina-final-report-highlights)。日全食的最长时长采用 [NASA 路径表](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2026Aug12Tpath.html)。
-- W47 以 [JPL 的旅行者一号里程碑](https://www.jpl.nasa.gov/news/nasas-voyager-1-makes-history-reaching-one-light-day-from-earth/)为主。数学部分参考 Clay 数学研究所的 [9 月公告](https://www.claymath.org/news/navier-stokes-announcement/)与 [12 月说明](https://www.claymath.org/year_type/2026/)，区分公布证明和后续审阅。零点的屏幕间距为艺术编排。其余新闻沿用原始资料，尚未逐条独立核验。
-- 双时钟：`phase='year'` 使用 0–76.14s 的周历时钟，`phase='main'` 复用旧六幕时钟（10–154s），全局时间 `global = YEAR_DUR + (legacy − 10) = legacy + 66.14`，总时长 220.14s；`TOTAL_DURATION` 与 `CHAPTERS` 驱动 HUD 进度与章节。周历配乐与正片配乐在同一个 AudioContext 中排队，76.14s 处无断点切换。
+- W47 以 [JPL 的旅行者一号里程碑](https://www.jpl.nasa.gov/news/nasas-voyager-1-makes-history-reaching-one-light-day-from-earth/)为主。数学部分参考 Clay 数学研究所的 [9 月公告](https://www.claymath.org/news/navier-stokes-announcement/)与 [12 月说明](https://www.claymath.org/news/millennium-prize-problems-update-2/)，区分公布证明和后续审阅。零点的屏幕间距为艺术编排。其余新闻沿用原始资料，尚未逐条独立核验。
+- 双时钟：`phase='year'` 使用 0–76.14s 的月历时钟，`phase='main'` 复用旧六幕时钟（10–154s），全局时间 `global = YEAR_DUR + (legacy − 10) = legacy + 66.14`，总时长 220.14s；`TOTAL_DURATION` 与 `CHAPTERS` 驱动 HUD 进度与章节。月历配乐与正片配乐在同一个 AudioContext 中排队，76.14s 处无断点切换。
+
+### 导出竖屏影片
+
+同时运行 `npm run dev` 和 `npm run preview`。预览前先执行 `npm run build`。需要 Chrome、ffmpeg 和 ffprobe。下列命令把音轨、分段和成片放在仓库外。
+
+```bash
+export DEV_ARTIFACT_DIR="$(mktemp -d)"
+node scripts/audio-render.mjs
+node scripts/export-film.mjs --url http://127.0.0.1:5274/ \
+  --audio "$DEV_ARTIFACT_DIR/score.wav" --out "$DEV_ARTIFACT_DIR/epoch-2027.mp4"
+```
+
+默认 1080 × 1920，30 fps。影片隐藏播放按钮和进度条，给同月补充新闻留出单独一行。中断后保持输出路径和预览构建不变，重跑导出命令即可复用已验证的分段。
 
 ### 专属链接是怎么工作的
 
@@ -160,14 +177,15 @@ src/
 │  └─ shaders/*.glsl       35 个 GLSL ES 3.00 shader（含 year_dial / skyline / eclipse / composite…）
 ├─ show/
 │  ├─ timeline.ts          双时钟 / 七章 / 字幕 / 关键时间点（year + 六幕 + 终章）
+│  ├─ months.ts            月份、数字、标题、正文及同月补充
 │  ├─ harbour.ts           三处发射点与终章烟花时序
 │  ├─ weekPortraits.ts     53 周速读标题、详情、情绪与花形
 │  ├─ weekSparks.ts        体育成绩与年末心焰
 │  ├─ year2026.ts          53 个 ISO 周的 2026 大事记数据（类别 / 标题 / also / 弹型 / 节点）
 │  ├─ fireworks.ts         12 种弹型的 GPU 粒子发射器 + JSON 参数运行时（含烟雾 / hollow / 慢余烬）
 │  ├─ shapes.ts            15 个形态层（尘埃、环、48、2027、姓名、祝福、心、星环、奇点冲击波、旅行者号剪影…）
-│  └─ director.ts          总导演：2026 周历 53 周编排 + 六幕正片 + 维港港湾终章 + 相机/子弹时间/流体/自由交互/双人入口
-├─ audio/engine.ts         程序化作曲器 + 乐器合成 + SFX + 卷积混响 + 音乐闪避（含 53 周配乐与正片队列衔接）
+│  └─ director.ts          总导演：2026 逐月烟花编排 + 六幕正片 + 维港港湾终章 + 相机/子弹时间/流体/自由交互/双人入口
+├─ audio/engine.ts         三段管弦配乐 + 32 句旁白 + 实时音效 + 卷积混响 + 音乐闪避
 ├─ ai/director.ts          离线烟花语言导演 + 可选 OpenAI 兼容调用
 ├─ social/
 │  ├─ gift.ts              礼物编解码、照片压缩、链接、复制/系统分享
@@ -242,7 +260,7 @@ node scripts/final-shots.mjs
 
 用 Node.js 22.12+ 运行 `npm ci` 和 `npm run build`，只把 `dist/` 部署到 HTTPS 站点根目录。Netlify 的构建配置在 `netlify.toml`。本次通过 CLI 上传已验收的构建，后续发版需另行部署。
 
-首次联网加载完整后，Service Worker 校验并缓存入口、脚本、样式、字体和 20 段旁白。不要让托管平台改写打包后的 HTML。用 `EMBER_BASE=https://epoch-2027.netlify.app node scripts/prod-check.mjs` 验证线上环境。该脚本会清除浏览器 HTTP 缓存，断网后重新打开页面，检查是否能解码旁白并播放。
+首次联网加载完整后，Service Worker 校验并缓存入口、脚本、样式、字体、三段配乐和 32 句旁白。不要让托管平台改写打包后的 HTML。用 `EMBER_BASE=https://epoch-2027.netlify.app node scripts/prod-check.mjs` 验证线上环境。该脚本会清除浏览器 HTTP 缓存，断网后重新打开页面，检查是否能解码旁白并播放。
 
 ## 开源借鉴与致谢
 

@@ -4,6 +4,30 @@ import { weekAngle, weekPortraits } from '../show/weekPortraits';
 import { YEAR_DUR, YEAR_INTRO, WEEK_DUR, YEAR_WEEK_START, YEAR_OUTRO_START, YEAR_WEEKS, YEAR_WEEKS_COUNT } from '../show/year2026';
 
 import { letterBytes } from './letter';
+import rise from '../assets/orchestra/rise.mp3';
+import orbit from '../assets/orchestra/orbit.mp3';
+import midnight from '../assets/orchestra/midnight.mp3';
+
+// The cue boundaries are also valid entry points when the viewer skips ahead.
+const MOVEMENTS = [
+  { at: 0, url: rise, gain: 1.23 },
+  { at: YEAR_DUR, url: orbit, gain: 1.42 },
+  { at: legacyToGlobal(T.act5), url: midnight, gain: 1.43 },
+];
+const musicFiles = new Map<number, Promise<ArrayBuffer>>();
+function movement(index: number) {
+  let bytes = musicFiles.get(index);
+  if (!bytes) {
+    bytes = fetch(MOVEMENTS[index].url).then(res => {
+      if (!res.ok) throw new Error('Score unavailable');
+      return res.arrayBuffer();
+    }).catch(error => { musicFiles.delete(index); throw error; });
+    musicFiles.set(index, bytes);
+  }
+  return bytes;
+}
+
+export function preloadOverture() { return movement(0); }
 
 export interface SfxOpts { size?: number; pan?: number; pitch?: number; duration?: number; }
 
@@ -16,6 +40,8 @@ export class AudioEngine {
   private backing!: GainNode;
   private speech!: AnalyserNode;
   private waveform = new Float32Array(512);
+  private orchestra = new Map<number, Promise<AudioBuffer | null>>();
+  private fallback!: GainNode;
   private recordings = new Map<number, Promise<AudioBuffer | null>>();
   private generation = 0;
 
@@ -41,12 +67,53 @@ export class AudioEngine {
   // Also used by the offline mixing check before advancing its sample clock.
   async prepareNarration() {
     if (!this.ctx) return;
-    await Promise.all(LETTER.map((_, i) => this.recording(i)));
+    await Promise.all([...LETTER.map((_, i) => this.recording(i)), ...MOVEMENTS.map((_, i) => this.movementBuffer(i))]);
+  }
+
+  private movementBuffer(index: number) {
+    let pending = this.orchestra.get(index);
+    if (!pending) {
+      const ctx = this.ctx!;
+      pending = movement(index).then(bytes => ctx.decodeAudioData(bytes.slice(0)))
+        .catch(() => { this.orchestra.delete(index); return null; });
+      this.orchestra.set(index, pending);
+    }
+    return pending;
+  }
+
+  private queueOrchestra(base: number, offset: number) {
+    const ctx = this.ctx!, generation = this.generation;
+    const fallback = this.fallback.gain;
+    MOVEMENTS.forEach(({ at, gain }, i) => {
+      const end = MOVEMENTS[i + 1]?.at ?? legacyToGlobal(T.free);
+      if (offset >= end) return;
+      void this.movementBuffer(i).then(buffer => {
+        if (!buffer || generation !== this.generation) return;
+        const onset = base + at, when = Math.max(ctx.currentTime, onset);
+        const skip = when - onset;
+        const duration = Math.min(buffer.duration, end - at) - skip;
+        if (duration < .1) return;
+        const source = ctx.createBufferSource();
+        const level = ctx.createGain();
+        source.buffer = buffer;
+        source.connect(level).connect(this.backing);
+        level.gain.setValueAtTime(skip > .08 ? 0 : gain, when);
+        level.gain.linearRampToValueAtTime(gain, when + Math.min(.09, duration * .2));
+        level.gain.setValueAtTime(gain, when + duration - Math.min(duration * .5, i === 2 ? .45 : .05));
+        level.gain.linearRampToValueAtTime(0, when + duration);
+        // Keep the synthesized part only where the recorded movement is missing.
+        fallback.setTargetAtTime(0, when, .017);
+        fallback.setTargetAtTime(1, when + duration - .03, .065);
+        source.start(when, skip, duration);
+        this.track(source);
+      });
+    });
   }
 
   private queueLetter(base: number, offset: number) {
     const ctx = this.ctx!;
     const generation = this.generation;
+    this.queueOrchestra(base, offset);
     LETTER.forEach(({ at, until }, index) => {
       if (until <= offset) return;
       void this.recording(index).then(buffer => {
@@ -64,8 +131,8 @@ export class AudioEngine {
         source.start(when, skip, duration);
         // A separate gain keeps live music automation independent of narration.
         const gain = this.backing.gain;
-        gain.setTargetAtTime(.32, Math.max(now, when - .08), .055);
-        gain.setTargetAtTime(1, when + duration - .035, .23);
+        gain.setTargetAtTime(.46, Math.max(now, when - .07), .055);
+        gain.setTargetAtTime(1, when + duration - .04, .13);
       });
     });
   }
@@ -163,7 +230,7 @@ export class AudioEngine {
   private replaceBuses() {
     if (!this.ctx) return;
     const ctx = this.ctx;
-    const old = [this.music, this.musicSend, this.sfxBus, this.sfxSend].filter(Boolean) as GainNode[];
+    const old = [this.music, this.musicSend, this.sfxBus, this.sfxSend, this.fallback].filter(Boolean) as GainNode[];
     for (const g of old) {
       try {
         g.gain.cancelScheduledValues(ctx.currentTime);
@@ -171,17 +238,19 @@ export class AudioEngine {
         window.setTimeout(() => { try { g.disconnect(); } catch { /* ignore */ } }, 400);
       } catch { /* ignore */ }
     }
-    const mk = (mix: number): [GainNode, GainNode] => {
+    const mk = (mix: number, procedural = false): [GainNode, GainNode] => {
       const bus = ctx.createGain();
       bus.gain.value = 1;
-      bus.connect(this.backing);
+      const output = procedural ? bus.connect(this.fallback) : bus;
+      output.connect(this.backing);
       const send = ctx.createGain();
       send.gain.value = mix;
-      bus.connect(send);
+      output.connect(send);
       send.connect(this.convolver);
       return [bus, send];
     };
-    [this.music, this.musicSend] = mk(0.72);
+    this.fallback = ctx.createGain();
+    [this.music, this.musicSend] = mk(0.72, true);
     [this.sfxBus, this.sfxSend] = mk(0.44);
   }
 

@@ -8,7 +8,7 @@ describe('narration delivery', () => {
     const dir = 'src/assets/letter/';
     const clips = readdirSync(dir).filter(name => name.endsWith('.mp3')).sort().map(name => readFileSync(dir + name));
     expect(clips).toHaveLength(LETTER.length);
-    const entries = [0, 2, 18];
+    const entries = [0, 1, 14, 30];
     const bank = Buffer.concat(clips.filter((_, i) => !entries.includes(i)));
     const fetch = vi.fn(async () => new Response(new Uint8Array(bank)));
     vi.stubGlobal('fetch', fetch);
