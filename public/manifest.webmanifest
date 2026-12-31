@@ -1,0 +1,19 @@
+{
+  "name": "EPOCH 2027 · JARVIS 给人类的回信",
+  "short_name": "EPOCH 2027",
+  "description": "我用 53 束光，记住你们的 2026。听一封来自 CUBXXW 的 AI 的回信，再亲手点亮 2027。",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "orientation": "portrait",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
