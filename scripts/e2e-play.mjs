@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-const out = '/Users/cubxxw/data/ember-2027/.shots';
+const out = process.env.DEV_ARTIFACT_DIR || '.shots';
+fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const errors = [];
@@ -56,7 +57,7 @@ await page.screenshot({ path: out + '/play_free_ai.png' });
 console.log('A audio', await page.evaluate(() => ({ state: window.__ember.audio.ctx && window.__ember.audio.ctx.state, t: window.__ember.director.time, fps: window.__ember.state().fps })));
 
 // ---------- Flow B: duo with gift link ----------
-const link = fs.readFileSync('/tmp/ember-gift-link.txt', 'utf8').trim();
+const link = fs.readFileSync(out + '/test-gift.txt', 'utf8').trim();
 const p1 = await ctx.newPage(); const p2 = await ctx.newPage();
 hook(p1, 'B1'); hook(p2, 'B2');
 await p1.goto(link, { waitUntil: 'load' }); await p1.waitForFunction(() => !!window.__ember, { timeout: 30000 });

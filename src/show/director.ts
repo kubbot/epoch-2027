@@ -1,3 +1,4 @@
+import { harbourScore, PORTS, nearestPort } from './harbour';
 import {
   Renderer, defaultPost, defaultFrame,
   type FrameState, type FormationParams, type StarState, type PostState, type GlowItem, type BodyState,
@@ -8,11 +9,13 @@ import { ACTS, T, actIndexAt, LEGACY_ACT1_START, TOTAL_DURATION, globalToLegacy 
 import {
   YEAR_DUR, YEAR_INTRO, WEEK_DUR, YEAR_OUTRO_START, YEAR_WEEKS, YEAR_WEEKS_COUNT, YEAR_WEEK_START, YEAR_CATS,
 } from './year2026';
+import { weekAngle, weekPortraits } from './weekPortraits';
+import { farewellHeart, scoreSalute } from './weekSparks';
 import { fireBurst, type FXEnv, type ShellDef, type SfxName } from './fireworks';
-import { SHAPE_INDEX, SHAPE_COUNT, textToWorld, SINGULARITY, VORTEX_CENTER, ECLIPSE, buildShapeLayers } from './shapes';
+import { SHAPE_INDEX, SHAPE_COUNT, textToWorld, SINGULARITY, VORTEX_CENTER, ECLIPSE, MOON, ARTEMIS_EARTH, artemisPath, VOYAGER_X, PROBE, ZERO_HEIGHTS, buildShapeLayers } from './shapes';
 import type { AudioEngine } from '../audio/engine';
 import {
-  hexToLinear, mixHex, clamp, lerp, smoothstep, smootherstep, easeOutCubic, easeInOutSine, easeOutQuint, mulberry32, hashString,
+  hexToLinear, clamp, lerp, smoothstep, smootherstep, easeOutCubic, easeInOutSine, easeOutQuint, mulberry32, hashString,
 } from '../engine/math';
 
 export interface GiftData {
@@ -30,14 +33,14 @@ interface Scheduled { at: number; fn: () => void; }
 interface Slowmo { t0: number; t1: number; factor: number; }
 interface Rocket {
   t0: number; dur: number; x0: number; y0: number; x1: number; y1: number;
-  seed: number; ribbon: RibbonHandle | null; done: boolean; cx: number; cy: number; cu: number;
+  shed: number; seed: number; ribbon: RibbonHandle | null; done: boolean; cx: number; cy: number; cu: number;
 }
 interface LiveGlow { pos: [number, number, number]; color: [number, number, number]; size: number; alpha0: number; rays: number; t0: number; life: number; }
 interface LiveFlash { t0: number; amount: number; color: [number, number, number]; }
 interface PressState { x0: number; y0: number; t0: number; lx: number; ly: number; moved: number; charging: boolean; charge: number; fluidAcc: number; sparkAcc: number; }
 
 const SERIF_CN = '"Songti SC", STSong, "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", serif';
-const DIAL_CX = 0, DIAL_CY = 3.62, DIAL_RX = 1.42, DIAL_RY = 1.012;
+const DIAL_CX = 0, DIAL_CY = 3.62, DIAL_RX = 1.51, DIAL_RY = 1.36;
 
 const COL = {
   gold: ['#FFD9A0', '#FFB65C'], goldW: ['#FFDCA8', '#FFEBCB'], white: ['#FFF0DC', '#FFDCAE'],
@@ -93,6 +96,9 @@ export class Director {
   private freeCounter = 0;
   private lastUserFire = -100;
   private lastAmbient = -100;
+  private random = mulberry32(2027);
+  private ignition = [-100, -100, -100];
+  private lightEvents: { x: number; y: number; color: number[]; power: number; time: number }[] = [];
   private aiQuietUntil = 0;
   private fusion: { t0: number } | null = null;
   private hapticLast = 0;
@@ -124,116 +130,104 @@ export class Director {
   globalTime(): number { return this.phase === 'year' ? this.time : (this.started ? YEAR_DUR + (this.time - LEGACY_ACT1_START) : 0); }
   get totalDuration(): number { return TOTAL_DURATION; }
   private dialNode(i: number): [number, number] {
-    const ang = -Math.PI / 2 + (i / YEAR_WEEKS_COUNT) * Math.PI * 2;
-    return [DIAL_CX + Math.cos(ang) * DIAL_RX, DIAL_CY + Math.sin(ang) * DIAL_RY];
+    const ang = weekAngle(i);
+    return [DIAL_CX + Math.sin(ang) * DIAL_RX, DIAL_CY + Math.cos(ang) * DIAL_RY];
   }
 
   private buildYearCues() {
-    const OUT: Cue[] = [];
-    const push = (t: number, fn: () => void) => OUT.push({ t, fn });
-    for (let i = 0; i < YEAR_WEEKS_COUNT; i++) {
-      const w = YEAR_WEEKS[i];
-      const tW = YEAR_WEEK_START(i);
-      const node = this.dialNode(i);
-      const cat = YEAR_CATS[w.category];
-      const colors = w.major ? [cat.colors[0], cat.colors[1], '#FFFFFF'] : [cat.colors[0], cat.colors[1]];
-      const edgeShrink = i === 13 ? 0.58 : (Math.abs(node[0]) > 0.85 ? 0.72 : 1);
-      const def: ShellDef = {
-        kind: w.shell, colors, count: Math.round((w.major ? 380 : 260) * (edgeShrink < 1 ? (i === 13 ? 0.62 : 0.78) : 1)), scale: w.scale * edgeShrink,
-        life: w.shell === 'willow' ? 3.1 : 2.25, drag: w.shell === 'willow' ? 1.95 : 1.55,
-        gravity: w.shell === 'willow' ? 1.1 : 1.0, turbulence: 0.3, stretch: w.shell === 'willow' ? 0.16 : 0.14,
-        glitter: w.major ? 0.2 : 0.14, sfx: w.major ? 'bigboom' : 'boom', soundSize: w.major ? 1.15 : 0.62,
-        seed: 26000 + i * 97,
-      };
-      const isRuler = i === 46;
-      const tBurst = tW + (isRuler ? 1.0 : 0.14);
-      const lead = w.major ? (isRuler ? 1.38 : 0.95) : 0.62;
-      const tLaunch = Math.max(0.12, tBurst - lead);
-      const dur = tBurst - tLaunch;
-      const x0 = Math.abs(node[0]) > 0.55 ? clamp(node[0] * 0.93, -1.45, 1.45) : (i % 2 ? 0.95 : -0.95);
-      const tint = hexToLinear(cat.colors[0]);
-      push(tLaunch, () => this.launchRocket(tLaunch, dur, x0, 0.06, node[0], node[1], { width: w.major ? 0.023 : 0.017, tint, alpha: 0.95, heat: 1, life: w.major ? 0.62 : 0.46, seed: i * 0.71 + 0.3 }, cat.colors[0]));
-      if (isRuler) {
-        push(tW + 0.1, () => this.yearLine(84, -1.05, DIAL_CY + 0.42, 1.05, DIAL_CY + 0.42, '#9CCFF5', 0.006, 1.8));
-        push(tW + 0.09, () => {
-          this.yearLine(10, -1.05, DIAL_CY + 0.3, -1.05, DIAL_CY + 0.55, '#FFFFFF', 0.012, 1.9);
-          this.yearLine(10, 1.05, DIAL_CY + 0.3, 1.05, DIAL_CY + 0.55, '#FFFFFF', 0.012, 1.9);
+    const out: Cue[] = [];
+    const push = (t: number, fn: () => void) => out.push({ t, fn });
+    YEAR_WEEKS.forEach((w, i) => {
+      const t = YEAR_WEEK_START(i);
+      const { mood, shell, score } = weekPortraits[i];
+      const [x0, y0] = this.dialNode(i);
+      const ruler = w.week === 47;
+      const tBurst = t + (ruler ? 1 : .18);
+      const [x, y] = w.week === 14 ? [.57, DIAL_CY + .36]
+        : w.week === 15 ? [-.55, DIAL_CY - .28]
+        : ruler ? [DIAL_RX * .68, DIAL_CY] : [0, DIAL_CY];
+      const warm = mood === 'joy' || mood === 'hope';
+      const ink = YEAR_CATS[w.category].colors[0];
+      const colors = warm ? ['#FFB454', w.category === 'sport' ? '#FF665A' : ink]
+        : ['#68CDFF', ink];
+      const eclipse = w.week === 33;
+      const lunar = w.week === 14 || w.week === 15;
+      if (mood === 'quiet') {
+        // A suspended arc of rain for sombre news, with neither percussion
+        // nor an initial flash. Staggered drips share a slow downward pull.
+        for (let j = 0; j < 3; j++) {
+          push(t + .07 + j * .09, () => {
+            const rand = mulberry32(6000 + i * 7 + j);
+            const earth = w.category === 'earth';
+            const fault = w.category === 'world';
+            const tint = hexToLinear(earth ? '#6FD3E5' : fault ? '#93ABEF' : '#77B7FA');
+            this.renderer.sparks.spawn(Math.round(34 * this.countScale), (_k, s) => {
+              const u = (rand() - .5) * 2;
+              // A receding wave, a parting seam, or the quiet arc of rain.
+              const ridge = earth ? .26 * Math.sin(u * 4.8 + j * .28)
+                : fault ? .42 * Math.abs(u) - .17 : .16 - .53 * u * u;
+              s.x = u * 1.04; s.y = DIAL_CY + .32 + ridge + rand() * .19;
+              s.z = rand() * .5 - .25; s.vx = fault ? Math.sign(u) * .32 : -.045 - .04 * rand();
+              s.vy = -.24 - .88 * rand(); s.vz = 0;
+              s.life = .87 + rand() * .48; s.cool = .74; s.size = .008 + .006 * rand(); s.seed = rand();
+              [s.r, s.g, s.b] = tint;
+              s.turb = .06; s.drag = .58; s.grav = .48; s.buoy = 0; s.stretch = .22;
+            });
+          });
+        }
+        return;
+      }
+      if (!ruler && !eclipse) {
+        // An inward spark from the *actual* week marker. No launch crosses
+        // the lower third. Voyager uses its own 24-hour path instead.
+        const start = weekPortraits[i - 1]?.mood === 'quiet' ? t : t - .11;
+        push(start, () => this.launchRocket(start, tBurst - start, x0, y0, x, y,
+          { width: .012, alpha: .7, heat: .72, life: .27, seed: i * .71 + .3 }, colors[0]));
+      }
+      if (score || w.week === 53) {
+        push(tBurst, () => {
+          if (score) scoreSalute(this.renderer.sparks, w.week, DIAL_CY, this.countScale);
+          else farewellHeart(this.renderer.sparks, DIAL_CY, this.countScale);
+          this.playSfx(w.week === 53 ? 'shimmer' : 'boom', { size: .71 });
         });
-        push(tW + 0.07, () => this.singlePoint(-1.05, DIAL_CY + 0.42, '#FFFFFF', 0.024, 1.8));
-        push(tW + 0.09, () => this.singlePoint(1.05, DIAL_CY + 0.42, '#FFFFFF', 0.024, 1.8));
-        for (let k = 0; k <= 15; k++) {
-          const mx = -1.05 + (2.1 * k) / 15;
-          const major = k % 5 === 0;
-          push(tW + 0.12 + k * 0.018, () => this.yearLine(major ? 7 : 4, mx, DIAL_CY + (major ? 0.35 : 0.39), mx, DIAL_CY + 0.48, '#E4F4FF', major ? 0.011 : 0.0075, 1.8));
-        }
-        for (let k = 0; k <= 15; k++) {
-          const mT = tW + 0.05 + k * 0.058;
-          const mx = -1.05 + (2.1 * k) / 15;
-          push(mT, () => this.singlePoint(mx, DIAL_CY + 0.42, '#FFFFFF', 0.02, 0.5));
-        }
+        return;
       }
-      push(tBurst, () => this.burst(def, [node[0], node[1], 0]));
-      if (w.major && i !== 13) {
-        push(tBurst + 0.02, () => this.burst({
-          kind: 'ring', colors: [cat.colors[0], '#FFE8C2'], count: 200, scale: w.scale * 0.92, life: 2.2, drag: 1.5,
-          ringTilt: 0.16 + ((i * 0.37) % 0.34), turbulence: 0.16, sfx: 'none', flashStrength: 0.25, seed: 36000 + i,
-        }, [node[0], node[1], 0]));
+      if (lunar) {
+        const reverse = w.week === 15;
+        push(t + .09, () => this.yearArc(74, 0, DIAL_CY, .85,
+          reverse ? 1.18 : -.9, reverse ? 4.36 : 2.05, '#93CEFF', .0075, 1.19));
       }
-      if (w.monthStart && i > 0) {
-        push(tW + 0.02, () => this.burst({
-          kind: 'ring', colors: ['#FFE2B8', '#FFD08A'], count: 84, scale: 0.32, life: 1.55, drag: 1.6,
-          ringTilt: 0.2 + ((i * 0.11) % 0.3), turbulence: 0.14, sfx: 'none', flashStrength: 0.02, seed: 41000 + i,
-        }, [1.04, 5.34, 0]));
-      }
-    }
-    // themed accents for milestone weeks (the event drives the picture)
-    const sp = (idx: number, fn: () => void) => push(YEAR_WEEK_START(idx) + 0.2, fn);
-    push(YEAR_WEEK_START(13) + 0.42, () => {
-      this.yearArc(28, -0.18, DIAL_CY + 0.04, 0.86, 1.86, 3.16, '#C6EBFF', 0.016, 1.55);
-      this.yearArc(16, -0.1, DIAL_CY + 0.06, 0.79, 2.02, 3.02, '#8AD2FF', 0.011, 1.45);
+      const kind = lunar ? 'star' : (ruler ? 'palm' : shell);
+      // Crossettes subdivide into 22 sparks each. Size by branch count,
+      // not by total particles, to avoid burying the next beat in embers.
+      const count = kind === 'crossette' ? 14 : kind === 'palm' ? 42 :
+        lunar ? 96 : eclipse ? 158 : w.major ? 325 : 240;
+      const def: ShellDef = {
+        kind, colors: eclipse ? ['#FFB94F', '#FFF3C9'] : colors, count,
+        scale: lunar ? .41 : ruler ? .28 : eclipse ? .48 : w.scale * (w.major ? 1.34 : 1.62),
+        size: lunar || ruler ? .009 : .012, life: lunar ? 1.08 : ruler ? .69 : w.week === 46 ? 1 : 1.52, drag: 2.5,
+        gravity: eclipse ? .14 : .46, turbulence: .16, stretch: .095,
+        ringTilt: eclipse ? 0 : kind === 'saturn' ? 1.25 : .53, ringRoll: (i % 2 ? .39 : -.31),
+        hollow: eclipse ? .37 : 0, glitter: .11, flashStrength: eclipse ? .02 : .11,
+        splitDelay: .34,
+        sfx: lunar || ruler ? 'shimmer' : w.major ? 'boom' : 'distant',
+        soundSize: w.major ? .8 : .54, seed: 26000 + i * 97,
+      };
+      push(tBurst, () => this.burst(def, [x, y, 0]));
     });
-    sp(16, () => this.burst({ kind: 'crossette', colors: ['#FFD36B', '#FFFFFF'], count: 26, scale: 0.8, life: 2.0, drag: 1.5, sfx: 'none', flashStrength: 0.18, seed: 71017 }, [0, DIAL_CY, 0]));
-    sp(23, () => this.burst({ kind: 'doubleHelix', colors: ['#8BE9BE', '#FFD36B'], count: 320, scale: 0.8, life: 2.4, drag: 1.5, sfx: 'none', flashStrength: 0.18, seed: 71024 }, [0, DIAL_CY, 0]));
-    sp(28, () => this.burst({ kind: 'spiral', colors: ['#FFD36B', '#FF9A7C'], count: 340, scale: 0.85, life: 2.5, drag: 1.45, ringTilt: 0.4, sfx: 'none', flashStrength: 0.22, seed: 71029 }, [0, DIAL_CY, 0]));
-    sp(32, () => this.burst({ kind: 'ring', colors: ['#FFF1D6', '#FFE0A8'], count: 270, scale: 1.0, life: 2.5, drag: 1.35, ringTilt: 0.0, hollow: 0.58, turbulence: 0.12, sfx: 'none', flashStrength: 0.1, seed: 71033 }, [0, DIAL_CY, 0]));
-    sp(36, () => this.burst({ kind: 'doubleHelix', colors: ['#6FE6FF', '#B49BFF'], count: 320, scale: 0.82, life: 2.4, drag: 1.45, sfx: 'none', flashStrength: 0.2, seed: 71037 }, [0, DIAL_CY, 0]));
-    push(YEAR_WEEK_START(46) + 1.02, () => {
-      // one light-day ruler: a thin scale line + tick points blooms once the lone marching light arrives
-      this.yearLine(56, -1.12, DIAL_CY + 0.38, 1.12, DIAL_CY + 0.38, '#BFE6FF', 0.0042, 2.0);
-      this.yearLine(26, -1.12, DIAL_CY + 0.38, 1.12, DIAL_CY + 0.38, '#EAF7FF', 0.012, 1.9);
-      this.yearLine(16, -1.0, DIAL_CY - 0.16, 1.0, DIAL_CY - 0.16, '#8AD2FF', 0.008, 1.55);
-      this.burst({ kind: 'star', colors: ['#BFE6FF', '#EAF7FF'], count: 200, scale: 0.62, life: 2.1, drag: 1.58, turbulence: 0.16, sfx: 'none', flashStrength: 0.1, seed: 71047 }, [0, DIAL_CY, 0]);
-    });
-    sp(48, () => this.burst({ kind: 'ring', colors: ['#8AD2FF', '#FFD9A0'], count: 200, scale: 0.86, life: 2.3, drag: 1.5, ringTilt: 0.34, sfx: 'none', flashStrength: 0.18, seed: 71049 }, [0, DIAL_CY, 0]));
-    // outro volley
-    const tOut = YEAR_OUTRO_START;
-    push(tOut + 0.25, () => this.burst({ kind: 'peony', colors: ['#FFF4E2', '#FFE2B8'], count: 300, scale: 0.62, life: 2.5, drag: 1.5, glitter: 0.18, sfx: 'bigboom', soundSize: 1.1, seed: 88001 }, [-0.72, 5.82, 0]));
-    push(tOut + 0.31, () => this.burst({ kind: 'peony', colors: ['#FFE2B8', '#FFD08A'], count: 300, scale: 0.62, life: 2.5, drag: 1.5, glitter: 0.18, sfx: 'none', seed: 88002 }, [0.72, 5.82, 0]));
-    push(tOut + 0.27, () => this.burst({ kind: 'ring', colors: ['#FFD9A0', '#FFFFFF'], count: 170, scale: 0.74, life: 2.3, drag: 1.52, ringTilt: 0.22, turbulence: 0.15, sfx: 'none', seed: 88005 }, [-0.72, 5.82, 0]));
-    push(tOut + 0.33, () => this.burst({ kind: 'ring', colors: ['#FFD9A0', '#FFFFFF'], count: 170, scale: 0.74, life: 2.3, drag: 1.52, ringTilt: -0.2, turbulence: 0.15, sfx: 'none', seed: 88006 }, [0.72, 5.82, 0]));
-    push(tOut + 1.02, () => this.burst({ kind: 'willow', colors: ['#FFD9A0', '#FFC470'], count: 220, scale: 0.64, life: 3.1, drag: 1.95, gravity: 1.1, sfx: 'boom', soundSize: 0.85, seed: 88003 }, [-1.36, 5.34, 0]));
-    push(tOut + 1.08, () => this.burst({ kind: 'willow', colors: ['#FFD9A0', '#FFC470'], count: 220, scale: 0.64, life: 3.1, drag: 1.95, gravity: 1.1, sfx: 'none', seed: 88004 }, [1.36, 5.34, 0]));
-    // outro: 13 rays collapse from the ring toward the centre — all 53 weeks gathering into one year
-    for (let k = 0; k < 13; k++) {
-      const idx = k * 4 + 1;
-      const ang = -Math.PI / 2 + (idx / YEAR_WEEKS_COUNT) * Math.PI * 2;
-      const xa = DIAL_CX + Math.cos(ang) * DIAL_RX * 0.86, ya = DIAL_CY + Math.sin(ang) * DIAL_RY * 0.86;
-      const xb = DIAL_CX + Math.cos(ang) * DIAL_RX * 0.14, yb = DIAL_CY + Math.sin(ang) * DIAL_RY * 0.14;
-      push(tOut + 0.18 + k * 0.045, () => this.yearLine(38, xa, ya, xb, yb, '#FFE2B8', 0.01, 1.9));
-    }
-    push(tOut + 0.62, () => this.singlePoint(DIAL_CX, DIAL_CY, '#FFF4E2', 0.045, 2.2));
-    // intro: five milestone nodes glimmer before the clock starts — a quiet promise of the year ahead
-    const hints: [number, number, string][] = [[0.9, 13, '#BFE6FF'], [1.48, 23, '#FFD36B'], [2.0, 32, '#FFF1D6'], [2.8, 46, '#BFE6FF'], [3.12, 52, '#FF9DB0']];
-    for (const [ht, hi, hc] of hints) {
-      const n = this.dialNode(hi);
-      push(ht, () => this.singlePoint(n[0], n[1], hc, 0.02, 2.3));
-    }
-    OUT.sort((a, b) => a.t - b.t);
-    this.yearCues = OUT;
+    // All 53 trails meet two seconds into the coda. One shell takes the
+    // place of every marker before the whole scene fades to moonlight.
+    push(YEAR_OUTRO_START + 2, () => this.burst({
+      kind: 'chrysanthemum', colors: ['#FFE6B6', '#FFB45D'], count: 420,
+      scale: 1.61, life: 2.58, drag: 1.72, hollow: .18, gravity: .78,
+      glitter: .18, size: .01, stretch: .16, flashStrength: .24,
+      sfx: 'bigboom', soundSize: 1.22, seed: 88001,
+    }, [0, DIAL_CY, 0]));
+    this.yearCues = out.sort((a, b) => a.t - b.t);
   }
 
   private stepYear(dtReal: number) {
-    this.time += Math.min(dtReal, 0.05);
+    this.time += dtReal;
     this.env.now = this.time;
     while (this.yearCueCursor < this.yearCues.length && this.yearCues[this.yearCueCursor].t <= this.time + 1e-4) {
       this.yearCues[this.yearCueCursor++].fn();
@@ -259,12 +253,16 @@ export class Director {
     const t = this.time;
     const f = defaultFrame();
     f.time = t; f.realDtSafe = this.lastDtReal;
-    const base = this.baseCam();
-    const cam: Cam = { x: this.swayX * 0.06, y: 2.42 + 0.035 * Math.sin(t * 0.22), dist: base.dist * 0.985, fov: 50 };
+    // Keep the dial at 36% of the portrait's height across aspect ratios.
+    // The matching UI labels live in .year-orbit; one world unit projects
+    // to min(100vw / 4.1, 100vh / 7.4) / .985.
+    const cam = this.baseCam();
+    cam.dist *= .985;
+    cam.y = DIAL_CY - .28 * cam.dist * this.tanHalfFov(cam.fov);
     f.cam = cam;
-    const stars: StarState = { ...f.stars, intensity: 0.82, twinkle: 0.75, tint: [0.86, 0.9, 1.0], tint2: [1, 0.9, 0.76], parallax: [this.swayX * 0.014, 0] };
+    const stars: StarState = { ...f.stars, intensity: .52, twinkle: .58, tint: [.44, .74, 1], tint2: [1, .8, .64], parallax: [this.swayX * .014, t * .00049] };
     const post = defaultPost();
-    post.bloomStrength = 0.5; post.reflect = 0.74; post.exposure = 0.92; post.saturation = 1.05;
+    post.bloomStrength = .41; post.reflect = .76; post.exposure = .92; post.saturation = 1.08;
     const glowsOut: GlowItem[] = [];
     for (const g of this.glows) {
       const age = t - g.t0;
@@ -277,24 +275,34 @@ export class Director {
     for (const fl of this.flashes) { const age = t - fl.t0; if (age < 0 || age > 1.2) continue; fa += fl.amount * Math.exp(-age / 0.11); if (fl.amount > 0.2) fc = fl.color; }
     post.flash = Math.min(0.3, fa); post.flashColor = fc;
     for (const r of this.rockets) { if (!r.done && r.cu < 1) glowsOut.push({ pos: [r.cx, r.cy, 0], size: 0.28, color: [1.0, 0.9, 0.72], alpha: 0.28, rays: 0.6 }); }
-    const p = t < YEAR_INTRO
-      ? clamp((t - 0.15) / (YEAR_INTRO - 0.35), 0, 1) * (YEAR_WEEKS_COUNT - 0.5)
+    const intro = t < YEAR_INTRO;
+    const coda = t - YEAR_OUTRO_START;
+    const p = intro ? clamp((t - .2) / 2.68, 0, 1) * YEAR_WEEKS_COUNT
       : clamp((t - YEAR_INTRO) / WEEK_DUR, 0, YEAR_WEEKS_COUNT);
-    const introK = Math.max(smoothstep(0.12, 0.9, t), smoothstep(YEAR_INTRO - 1.25, YEAR_INTRO + 0.35, t));
-    const endFade = 1 - smoothstep(YEAR_DUR - 1.2, YEAR_DUR - 0.05, t);
-    let dialPulse = 1.0;
-    const wIdx = Math.floor((t - YEAR_INTRO) / WEEK_DUR);
-    if (wIdx === 46) {
-      const tW = YEAR_WEEK_START(46);
-      dialPulse -= 0.5 * smoothstep(tW - 0.06, tW + 0.2, t) * (1 - smoothstep(tW + 0.98, tW + 1.3, t));
-    }
+    const week = Math.floor(p) + 1;
+    const age = t - YEAR_WEEK_START(week - 1);
+    const fade = smoothstep(.08, .52, t) * (1 - smoothstep(1.84, 2.51, coda));
+    const ruler = !intro && week === 47;
     f.dial = {
-      progress: p, alpha: introK * endFade, center: [DIAL_CX, DIAL_CY], rxWorld: DIAL_RX, ryWorld: DIAL_RY,
-      colors: this.dialColors, pulse: dialPulse,
+      progress: p, alpha: fade, center: [DIAL_CX, DIAL_CY], rxWorld: DIAL_RX, ryWorld: DIAL_RY,
+      colors: this.dialColors, pulse: ruler ? .42 : intro || coda > 0 ? 1.04 : .86,
+      gather: clamp(coda / 2, 0, 1), lightDay: ruler ? clamp((age - .06) / .94, 0, 1) : -1,
     };
-    f.stars = stars; f.post = post; f.bodies = {}; f.formations = []; f.fluidGain = 0;
-    f.trail = { tau: 0.62, soft: 0.3, drift: [0, 0] };
-    f.glows = glowsOut; f.photo = null;
+    if (!intro && (week === 14 || week === 15)) {
+      // The launch crosses a bright limb, then slips behind the far side.
+      const k = clamp((age + (week === 14 ? 0 : WEEK_DUR)) / (2 * WEEK_DUR), 0, 1);
+      f.bodies.moon = { world: [0, DIAL_CY], radius: .54 + .09 * k,
+        light: [-.74, .48, -.47 + k * .72], earthshine: .85,
+        intensity: smoothstep(0, .08, k) * (1 - smoothstep(.86, 1, k)) };
+    }
+    if (!intro && week === 33) {
+      f.bodies.eclipse = { world: [0, DIAL_CY], radius: .46,
+        corona: .63 * smoothstep(.03, .28, age), diamond: 1 - smoothstep(.24, .86, age), tintShift: .28 };
+    }
+    f.stars = stars; f.post = post;
+    f.trail = { tau: ruler || (!intro && week === 46) ? .14 : .31, soft: .24, drift: [0, 0] };
+    f.sparkOpts = { sizeScale: .91, stretchScale: 1.05, gain: .88 };
+    f.glows = glowsOut;
     return f;
   }
 
@@ -310,23 +318,31 @@ export class Director {
 
   async setGift(gift: GiftData) {
     this.gift = gift || {};
-    const name = (this.gift.name ?? '').trim().slice(0, 12);
-    if (name && this.layerData) {
-      const arr = textToWorld(name, { family: SERIF_CN, weight: 600, cx: 0, cy: 3.2, maxW: 3.25, maxH: 0.6, depth: 0.04 }, SHAPE_COUNT, hashString(name));
-      this.renderer.formation.updateLayer(this.nameLayer, arr);
-    }
-    const bl = (this.gift.blessing ?? '').trim().slice(0, 40);
-    if (this.gift.name && this.layerData) {
-      if (bl) {
-        const arr = textToWorld(bl, { family: SERIF_CN, weight: 500, cx: 0, cy: 2.64, maxW: 3.3, maxH: 0.3, depth: 0.03 }, SHAPE_COUNT, hashString(bl) + 1);
-        this.renderer.formation.updateLayer(this.blessingLayer, arr);
-      } else {
-        this.renderer.formation.updateLayer(this.blessingLayer, new Float32Array(0));
+    const name = Array.from((this.gift.name ?? '').trim()).slice(0, 12).join('');
+    const bl = Array.from((this.gift.blessing ?? '').trim()).slice(0, 40);
+    if (this.layerData) {
+      // Restore defaults when previewing a different gift in the same tab.
+      this.renderer.formation.updateLayer(this.nameLayer, name ? textToWorld(name,
+        { family: SERIF_CN, weight: 600, cx: 0, cy: 3.04, maxW: 3.25, maxH: 0.48, depth: 0.04 },
+        SHAPE_COUNT, hashString(name)) : this.layerData[this.nameLayer]);
+      let blessing = this.layerData[this.blessingLayer];
+      if (bl.length) {
+        const lines = Math.ceil(bl.length / 15);
+        const length = Math.ceil(bl.length / lines);
+        const seed = hashString(bl.join(''));
+        const parts = Array.from({ length: lines }, (_, i) =>
+          textToWorld(bl.slice(i * length, (i + 1) * length).join(''),
+            { family: SERIF_CN, weight: 500, cx: 0, cy: 2.51 - i * 0.30,
+              maxW: 3.25, maxH: lines === 1 ? 0.27 : 0.214, depth: 0.02 },
+            Math.ceil(SHAPE_COUNT / lines), seed + i));
+        // Interleave so low-quality devices sampling a prefix retain every line.
+        blessing = new Float32Array(SHAPE_COUNT * 4);
+        for (let i = 0; i < SHAPE_COUNT; i++) {
+          const j = Math.floor(i / lines) * 4;
+          blessing.set(parts[i % lines].subarray(j, j + 4), i * 4);
+        }
       }
-    } else if (this.gift.blessing) {
-      // no name but blessing given: keep default name layer? show only blessing
-      const arr = textToWorld(bl, { family: SERIF_CN, weight: 500, cx: 0, cy: 2.64, maxW: 3.3, maxH: 0.3, depth: 0.03 }, SHAPE_COUNT, hashString(bl) + 1);
-      this.renderer.formation.updateLayer(this.blessingLayer, arr);
+      this.renderer.formation.updateLayer(this.blessingLayer, blessing);
     }
     const photos = this.gift.photos ?? [];
     await this.renderer.photoRing.setPhotos(photos);
@@ -342,8 +358,8 @@ export class Director {
     return { x: 0, y: 2.35, dist: halfH / this.tanHalfFov(), fov: 50 };
   }
   endCam(): Cam {
-    const halfH = Math.max(2.5, 2.42 / this.aspect);
-    return { x: 0, y: 3.55, dist: halfH / this.tanHalfFov(), fov: 50 };
+    const halfH = Math.max(4.35, 2.46 / this.aspect);
+    return { x: 0, y: halfH * 0.666, dist: halfH / this.tanHalfFov(), fov: 50 };
   }
   private projectUv(cam: Cam, wx: number, wy: number): [number, number] {
     const L = Math.hypot(cam.x, cam.dist);
@@ -364,36 +380,38 @@ export class Director {
   private currentCam(): Cam {
     const t = this.time;
     if (t < T.finale) {
-      if (t < 11) return this.baseCam();
+      // Ease back to the same lens at each hand-off. buildFrame and the
+      // simulation must project with the same camera, even during a push-in.
+      const c = this.baseCam();
+      // At 9:16, reserve the top safe area for the progress bar and controls.
+      const short = 1 - smoothstep(3.7, 4.45, c.dist * this.tanHalfFov(c.fov));
+      const window = (a: number, b: number, d: number, e: number) =>
+        smootherstep(a, b, t) * (1 - smootherstep(d, e, t));
       if (t < 35) {
-        const u = t - 10; const c = this.baseCam();
-        c.y += 0.12 * smoothstep(0, 6, u) - 0.05 * smoothstep(23, 25, u);
-        c.dist *= 1 - 0.03 * smoothstep(0, 5, u) + 0.02 * smoothstep(23, 25, u);
-        return c;
+        const drift = window(10, 16, 21, 35);
+        c.y += 0.18 * drift;
+        c.dist *= 1 - 0.048 * drift;
+        c.x -= 0.24 * drift;
+      } else if (t < 58) {
+        const lift = window(35, 39, 53, 58);
+        c.dist *= 1 - 0.037 * lift;
+        c.x += 0.26 * Math.sin((t - 35) * 0.42) * lift;
+        c.y += 0.016 * Math.sin((t - 35) * Math.PI * 4) * lift;
+        c.y += 0.36 * short * window(40, 44.5, 47.7, 51.4);
+      } else if (t < 82) {
+        const zoom = window(58, 68, 72, 82);
+        c.y += 0.09 * zoom;
+        c.dist *= 1 - 0.074 * zoom;
+      } else if (t < 104) {
+        const drift = window(82, 90, 99, 104);
+        c.y += 0.05 * drift;
+        c.dist *= 1 + 0.037 * drift;
+        c.x += 0.24 * Math.sin((t - 82) * 0.22) * drift;
+      } else {
+        c.y += 0.05 * window(104, 109, 126, 130);
+        c.y += (0.10 + 0.52 * short) * window(109.3, 114.7, 119.4, 123.5);
+        c.dist *= 1 - 0.082 * window(126.2, 129.1, 129.1, 130);
       }
-      if (t < 58) {
-        const c = this.baseCam();
-        c.dist *= 0.985;
-        c.x += 0.03 * Math.sin((t - 35) * 0.8);
-        return c;
-      }
-      if (t < 82) {
-        const u = t - 58; const c = this.baseCam();
-        c.y -= 0.05 * smoothstep(0, 5, u);
-        c.dist *= 0.99 - 0.035 * smoothstep(0, 9, u) * (1 - smoothstep(70, 81, u));
-        return c;
-      }
-      if (t < 104) {
-        const u = t - 82; const c = this.baseCam();
-        c.y += 0.10 * smoothstep(0, 8, u);
-        c.dist *= 1 + 0.045 * smoothstep(0, 7, u);
-        c.x += 0.03 * Math.sin(u * 0.22);
-        return c;
-      }
-      // act 5
-      const u = t - 104; const c = this.baseCam();
-      c.y += 0.05 * smoothstep(0, 5, u);
-      c.dist *= 1 - 0.10 * smoothstep(126.2, 129.5, t);
       return c;
     }
     // finale
@@ -411,8 +429,10 @@ export class Director {
       c.x += Math.sin(t * 88) * 0.014 * k2;
       c.y += Math.cos(t * 73) * 0.01 * k2;
     }
-    const widen = smoothstep(145.8, 147.4, t) * (1 - smoothstep(153.05, 153.98, t));
-    c.dist *= 1 + 0.038 * widen;
+    const rise = smootherstep(145.55, 148.66, t) * (1 - smootherstep(150.5, 151.2, t));
+    const pull = smootherstep(151.1, 153.12, t) * (1 - smootherstep(153.12, 155.9, t));
+    c.dist *= 1 + 0.025 * rise + 0.056 * pull;
+    c.y += 0.16 * rise + 0.18 * pull;
     if (t > T.detonate && t < T.detonate + 0.7) {
       const k = Math.exp(-(t - T.detonate) * 7.0);
       c.x += Math.sin(t * 92) * 0.018 * k;
@@ -426,7 +446,7 @@ export class Director {
   private schedule(delay: number, fn: () => void) { this.scheduled.push({ at: this.time + delay, fn }); }
   private sm(t0: number, t1: number, factor: number) { this.slowmos.push({ t0: t0 + 0.03, t1: Math.max(t1, t0 + 0.2), factor: Math.min(0.48, factor + 0.1) }); }
 
-  private playSfx(name: string, opts: { size?: number; pan?: number; pitch?: number } = {}) {
+  private playSfx(name: string, opts: { size?: number; pan?: number; duration?: number; pitch?: number } = {}) {
     if (this.fastForward) return;
     this.audio.sfx(name, opts);
   }
@@ -442,7 +462,14 @@ export class Director {
     this.flashes.push({ t0: this.time, amount: 0.03 * Math.max(0, strength - 0.6), color });
   }
   burst(def: ShellDef, origin: [number, number, number]) {
-    fireBurst(this.env, def, origin);
+    const seed = def.seed ?? ((this.random() * 0xffffffff) >>> 0);
+    fireBurst(this.env, { ...def, seed }, origin);
+    if (this.phase === 'main' && this.time >= T.finale) {
+      const power = Math.min(1.8, (def.scale ?? 1) ** 1.35);
+      this.lightEvents.push({ x: origin[0], y: origin[1], time: this.time, power,
+        color: hexToLinear(def.colors[0] ?? '#ffca80') });
+      if (this.lightEvents.length > 18) this.lightEvents.shift();
+    }
     const sz = def.soundSize ?? (0.5 + 0.5 * (def.scale ?? 1));
     if (sz > 0.85 && def.kind !== 'crossette') this.haptic(sz > 1.4 ? [16, 26, 30] : 12);
   }
@@ -450,13 +477,21 @@ export class Director {
   private launchRocket(tLaunch: number, dur: number, x0: number, y0: number, x1: number, y1: number, style?: Partial<RibbonStyle>, colorHex?: string) {
     if (this.rockets.length > 60) return;
     const tint: [number, number, number] = colorHex ? hexToLinear(colorHex) : [1, 0.86, 0.62];
+    const docked = this.phase === 'main' && this.time >= T.finale;
+    if (docked) {
+      const port = nearestPort(x0);
+      [x0, y0] = PORTS[port];
+      this.ignition[port] = tLaunch;
+      this.glows.push({ pos: [x0, y0, 0], color: [1, 0.52, 0.18], size: 0.43,
+        alpha0: 1, rays: 1.4, t0: tLaunch, life: 0.67 });
+    }
     const st: RibbonStyle = {
-      tint, width: 0.019, alpha: 0.92, heat: 1, life: 0.5, seed: Math.random() * 10,
+      tint, width: 0.019, alpha: 0.92, heat: 1, life: 0.5, seed: this.random() * 10,
       ...style,
     };
     const ribbon = this.renderer.ribbons.spawn(st, x0, y0, 0);
-    this.rockets.push({ t0: tLaunch, dur, x0, y0, x1, y1, seed: Math.random() * 6.28, ribbon, done: false, cx: x0, cy: y0, cu: 0 });
-    if (!this.fastForward) this.playSfx('whoosh', { size: 0.35 + 0.12 * y1, pan: clamp(x1 / 2.4, -0.8, 0.8) });
+    this.rockets.push({ t0: tLaunch, dur, x0, y0, x1, y1, shed: 0, seed: this.random() * 6.28, ribbon, done: false, cx: x0, cy: y0, cu: 0 });
+    if (!this.fastForward) this.playSfx('whoosh', { size: 0.35 + 0.12 * y1, pan: clamp(x0 / 2.4, -0.8, 0.8), duration: dur });
   }
 
   /** Rocket + apex burst helper. Returns absolute launch info for duo sync. */
@@ -465,7 +500,7 @@ export class Director {
     let dur = o.dur ?? clamp(0.5 + 0.14 * Math.sqrt(Math.max(0.5, y)), 0.62, 1.2);
     let tLaunch = tApex - dur;
     if (tLaunch < actStart + 0.04) { tLaunch = actStart + 0.04; dur = Math.max(0.3, tApex - tLaunch); }
-    const x0 = o.x0 ?? clamp(x * 0.72 + (Math.random() - 0.5) * 0.25, -1.6, 1.6);
+    const x0 = o.x0 ?? clamp(x * 0.72 + (this.random() - 0.5) * 0.25, -1.6, 1.6);
     const launchAt = tLaunch;
     this.addCue(launchAt, () => this.launchRocket(launchAt, dur, x0, 0.05, o.rocketX ?? x, o.rocketY ?? y, o.style, def.colors[0]));
     this.addCue(tApex, () => this.burst(def, [x, y, 0]));
@@ -503,21 +538,19 @@ export class Director {
     // ================= ACT 1 ARTEMIS 10–35 =================
     this.addCue(15.28, () => { if (!this.fastForward) this.audio.duck(0.22, 0.5); });
     this.addCue(18.72, () => { if (!this.fastForward) this.audio.duck(1.0, 0.5); });
-    // Artemis free-return ribbon
+    // Keep the spacecraft moving along the same curve as its particle map.
     this.addCue(11.0, () => {
-      this.artRibbonA = this.renderer.ribbons.spawn({ tint: [0.55, 0.8, 1.0], width: 0.026, alpha: 1, heat: 1, life: 1.1, seed: 3.3 }, 0.55 + 1.32 * Math.cos(2.95), 3.28 + 1.32 * Math.sin(2.95) * 0.5 + 0.4, 0);
+      this.artRibbonA = this.renderer.ribbons.spawn({ tint: [1, 0.64, 0.26], width: 0.018, alpha: 1, heat: 1, life: 1.45, seed: 3.3 }, ...artemisPath(false, 0), 0);
     });
     this.addCue(15.1, () => { this.artRibbonA?.stop(); });
     this.addCue(18.9, () => {
-      this.artRibbonB = this.renderer.ribbons.spawn({ tint: [0.6, 0.84, 1.0], width: 0.028, alpha: 1, heat: 1, life: 1.15, seed: 4.1 }, 0.55 + 1.32 * Math.cos(-0.75), 3.28 + 1.32 * Math.sin(-0.75) * 0.5, 0);
+      this.artRibbonB = this.renderer.ribbons.spawn({ tint: [1, 0.82, 0.54], width: 0.019, alpha: 1, heat: 1, life: 1.3, seed: 4.1 }, ...artemisPath(true, 0), 0);
     });
     this.addCue(21.6, () => { this.artRibbonB?.stop(); });
-    this.RB(18.95, -0.1, 4.05, { kind: 'peony', colors: [...COL.ice], count: 500, scale: 1.25, life: 2.85, drag: 1.45, glitter: 0.18, sfx: 'bigboom', soundSize: 1.55 }, { style: { tint: [0.7, 0.86, 1] } });
-    this.addCue(18.95, () => this.burst({ kind: 'ring', colors: [...COL.pearl], count: 300, scale: 1.3, life: 2.6, drag: 1.5, ringTilt: 0.22, sfx: 'none' }, [-0.1, 4.05, 0]));
+    this.B(18.95, { kind: 'chrysanthemum', colors: ['#80CAFF', '#EAF6FF'], count: 580, streamers: 41, scale: 1.25, life: 2.6, gravity: 0.52, drag: 1.18, sfx: 'bigboom', soundSize: 1.45 }, -0.65, 4.08);
     this.sm(18.95, 19.48, 0.3);
-    this.crackleAt(19.25, -0.1, 4.05, 1.0);
-    this.RB(20.4, -0.95, 3.2, { kind: 'peony', colors: [...COL.pearl], count: 300, scale: 0.66, life: 2.1, drag: 1.6, sfx: 'boom', soundSize: 0.8 });
-    this.RB(21.0, 0.95, 3.4, { kind: 'peony', colors: [...COL.ice], count: 300, scale: 0.7, life: 2.1, drag: 1.6, sfx: 'boom', soundSize: 0.8 });
+    this.crackleAt(19.25, -0.65, 4.08, 0.82);
+    this.B(21.6, { kind: 'ring', colors: [...COL.ice], count: 160, scale: 0.61, hollow: 0.23, life: 1.7, gravity: 0.08, sfx: 'shimmer', soundSize: 0.7 }, ...ARTEMIS_EARTH);
     this.RB(22.2, 0.45, 3.55, { kind: 'willow', colors: [...COL.silver], count: 320, scale: 0.9, life: 3.6, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 1.0 });
     this.RB(23.8, -0.65, 3.85, { kind: 'chrysanthemum', colors: [...COL.pearl], count: 520, scale: 0.95, life: 2.9, drag: 1.62, sfx: 'boom', soundSize: 1.05 });
     this.pistil(23.8, -0.65, 3.85, [...COL.ice], 0.42);
@@ -526,7 +559,7 @@ export class Director {
     this.RB(26.9, -0.5, 4.0, { kind: 'crossette', colors: ['#BFE4FF', '#FFF4E2'], count: 26, scale: 0.9, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 });
     this.RB(28.5, 0.0, 3.88, { kind: 'peony', colors: [...COL.silver], count: 560, scale: 1.22, life: 2.8, drag: 1.45, glitter: 0.16, sfx: 'bigboom', soundSize: 1.5 });
     this.addCue(28.5, () => this.burst({ kind: 'willow', colors: [...COL.gold], count: 300, scale: 0.85, life: 3.6, gravity: 1.1, drag: 1.95, sfx: 'none' }, [0.0, 3.88, 0]));
-    this.pistil(28.5, 0.0, 3.88, [...COL.rose], 0.4);
+    this.pistil(28.5, 0.0, 3.88, [...COL.ice], 0.4);
     this.sm(28.5, 28.98, 0.3);
     this.crackleAt(28.8, 0, 3.88, 1.1);
     this.RB(30.3, -1.0, 3.25, { kind: 'peony', colors: [...COL.pearl], count: 280, scale: 0.66, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
@@ -537,38 +570,39 @@ export class Director {
     this.RB(33.9, 0.55, 3.5, { kind: 'peony', colors: [...COL.champagne], count: 300, scale: 0.68, life: 2.2, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
 
     // ================= ACT 2 WORLD CUP 35–58 =================
-    this.RB(36.3, -1.2, 3.05, { kind: 'peony', colors: [...COL.emerald], count: 400, scale: 0.8, life: 2.3, drag: 1.6, glitter: 0.15, sfx: 'boom', soundSize: 0.95 });
-    this.RB(36.9, 1.2, 3.15, { kind: 'peony', colors: [...COL.coral], count: 400, scale: 0.8, life: 2.3, drag: 1.6, glitter: 0.15, sfx: 'boom', soundSize: 0.95 });
-    this.RB(37.5, 0, 3.85, { kind: 'ring', colors: [...COL.gold], count: 290, scale: 0.98, life: 2.35, drag: 1.55, ringTilt: 0.28, sfx: 'boom', soundSize: 1.0 });
-    this.RB(38.1, 0, 3.95, { kind: 'peony', colors: [...COL.azure], count: 460, scale: 1.05, life: 2.5, drag: 1.52, glitter: 0.15, sfx: 'boom', soundSize: 1.05 });
-    this.pistil(38.1, 0, 3.95, [...COL.gold], 0.42);
-    this.RB(38.8, -1.3, 3.7, { kind: 'peony', colors: [...COL.violet], count: 240, scale: 0.56, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
-    this.RB(39.1, 1.3, 3.78, { kind: 'peony', colors: [...COL.coral], count: 240, scale: 0.56, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
-    this.RB(39.75, 0, 4.1, { kind: 'willow', colors: [...COL.gold], count: 340, scale: 1.12, life: 3.7, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 1.1 });
-    this.RB(40.5, -0.85, 3.5, { kind: 'ring', colors: ['#FFD36B', '#FFF1D6'], count: 230, scale: 0.72, life: 2.2, drag: 1.6, ringTilt: 0.35, sfx: 'boom', soundSize: 0.85 });
-    this.RB(40.85, 0.85, 3.6, { kind: 'ring', colors: ['#FF9DB0', '#FFD9C0'], count: 230, scale: 0.72, life: 2.2, drag: 1.6, ringTilt: 0.35, sfx: 'boom', soundSize: 0.85 });
-    this.RB(41.4, 0, 3.85, { kind: 'crossette', colors: ['#FFD36B', '#FF8468'], count: 28, scale: 0.95, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 1.0 });
-    this.RB(42.2, -1.2, 3.4, { kind: 'peony', colors: [...COL.azure], count: 250, scale: 0.62, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
-    this.RB(42.5, 1.2, 3.5, { kind: 'peony', colors: [...COL.coral], count: 250, scale: 0.62, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
-    this.RB(43.2, 0, 3.85, { kind: 'spiral', colors: ['#8BE9BE', '#8AD2FF'], count: 430, scale: 1.0, life: 2.6, drag: 1.55, ringTilt: 0.5, sfx: 'boom', soundSize: 1.05 });
-    this.RB(44.0, -0.7, 3.5, { kind: 'saturn', colors: ['#FFD36B', '#6CF0B0'], count: 420, scale: 0.82, life: 2.4, drag: 1.55, sfx: 'boom', soundSize: 0.95 });
-    this.RB(44.35, 0.75, 3.65, { kind: 'saturn', colors: ['#FF9DB0', '#6FC8FF'], count: 420, scale: 0.82, life: 2.4, drag: 1.55, sfx: 'boom', soundSize: 0.95 });
-    this.RB(45.0, 0, 4.0, { kind: 'peony', colors: [...COL.goldW], count: 580, scale: 1.25, life: 2.7, drag: 1.42, glitter: 0.18, sfx: 'bigboom', soundSize: 1.55 });
-    this.addCue(45.0, () => this.burst({ kind: 'ring', colors: [...COL.gold], count: 300, scale: 1.2, life: 2.5, drag: 1.5, ringTilt: 0.26, sfx: 'none' }, [0, 4.0, 0]));
-    this.sm(45.0, 45.46, 0.3);
-    this.crackleAt(45.3, 0, 4.0, 1.15);
-    // quick volley
-    this.RB(45.9, -1.2, 3.2, { kind: 'peony', colors: [...COL.emerald], count: 220, scale: 0.52, life: 1.9, drag: 1.7, sfx: 'boom', soundSize: 0.75 }, { dur: 0.45 });
-    this.RB(46.12, 1.25, 3.45, { kind: 'peony', colors: [...COL.azure], count: 220, scale: 0.52, life: 1.9, drag: 1.7, sfx: 'boom', soundSize: 0.75 }, { dur: 0.45 });
-    this.RB(46.34, 0, 3.25, { kind: 'peony', colors: [...COL.coral], count: 240, scale: 0.55, life: 1.9, drag: 1.7, sfx: 'boom', soundSize: 0.75 }, { dur: 0.45 });
-    this.RB(46.56, 0.6, 4.15, { kind: 'peony', colors: [...COL.violet], count: 220, scale: 0.48, life: 1.9, drag: 1.7, sfx: 'boom', soundSize: 0.75 }, { dur: 0.45 });
-    this.RB(46.78, -0.6, 4.1, { kind: 'peony', colors: [...COL.gold], count: 220, scale: 0.48, life: 1.9, drag: 1.7, sfx: 'boom', soundSize: 0.75 }, { dur: 0.45 });
-    this.RB(47.6, 0, 3.45, { kind: 'palm', colors: ['#FFD36B', '#6CF0B0'], count: 84, scale: 1.0, life: 2.9, drag: 1.6, sfx: 'boom', soundSize: 1.1 });
-    this.RB(48.4, -0.9, 3.7, { kind: 'butterfly', colors: ['#6FC8FF', '#FF9DB0'], count: 360, scale: 0.78, life: 2.4, drag: 1.6, sfx: 'boom', soundSize: 0.95 });
-    this.RB(48.7, 0.9, 3.7, { kind: 'butterfly', colors: ['#FFD36B', '#C4A2FF'], count: 360, scale: 0.78, life: 2.4, drag: 1.6, sfx: 'boom', soundSize: 0.95 });
-    this.RB(49.4, 0, 3.75, { kind: 'doubleHelix', colors: ['#6CF0B0', '#FFD36B'], count: 390, scale: 0.92, life: 2.5, drag: 1.55, sfx: 'boom', soundSize: 1.05 });
+    // A stadium wave crests first on the left, then on the right. The
+    // centre stays open while 48 resolves. The big downbeat crowns the arena.
+    const stands = ['#37D9AE', '#88F5CD'], cup = ['#FFAB4C', '#FFE1A0'];
+    for (let i = 0; i < 6; i++) {
+      const side = i % 2 ? 1 : -1;
+      const tier = Math.floor(i / 2);
+      this.RB(36 + i * 0.5, side * (1.47 - 0.08 * tier), 3.04 + 0.54 * tier,
+        { kind: 'peony', colors: i % 2 ? cup : stands, count: 140, scale: 0.45, life: 1.45, soundSize: 0.62 },
+        { x0: 1.36 * side, dur: 0.62 });
+    }
+    this.RB(39.5, 0, 3.70, { kind: 'ring', colors: cup, count: 200, scale: 1.29, life: 1.95, ringTilt: 0.48, soundSize: 0.93 });
+    this.B(40.25, { kind: 'crossette', colors: stands, count: 14, scale: 1.1, life: 1.52, soundSize: 0.82 }, 0, 3.7);
+    for (let i = 0; i < 4; i++) {
+      const side = i % 2 ? 1 : -1;
+      this.RB(42.5 + i * 0.5, 1.65 * side, 2.44 + i * 0.55,
+        { kind: 'palm', colors: i < 2 ? stands : cup, count: 36, scale: 0.57, life: 1.68, size: 0.008, soundSize: 0.64 },
+        { x0: 1.82 * side, dur: 0.48 });
+    }
+    this.RB(45, 0, 3.5, { kind: 'ring', colors: cup, count: 240, scale: 0.89, gravity: 0.15, life: 2.48, ringTilt: 0.77, hollow: 1.21, flashStrength: 0.04, sfx: 'bigboom', soundSize: 1.47 }, { x0: 0, rocketY: 2.36 });
+    this.sm(45, 45.46, 0.3);
+    this.crackleAt(45.3, 0, 4.84, 0.72);
+    for (let i = 0; i < 5; i++) {
+      const x = -1.64 + 0.82 * i;
+      this.RB(46 + i * 0.25, x, 1.9 + 0.24 * Math.abs(x),
+        { kind: 'palm', colors: i % 2 ? stands : cup, count: 34, scale: 0.51, life: 1.48, gravity: 0.74, soundSize: 0.58 },
+        { x0: x * 0.72, dur: 0.44 });
+    }
+    this.RB(47.75, 0, 3.45, { kind: 'palm', colors: cup, count: 84, scale: 1.1, life: 2.9, soundSize: 1.1 });
+    this.RB(48.5, -0.98, 3.7, { kind: 'butterfly', colors: stands, count: 250, scale: 0.78, life: 2.4, soundSize: 0.85 });
+    this.RB(48.75, 0.98, 3.7, { kind: 'butterfly', colors: cup, count: 250, scale: 0.78, life: 2.4, soundSize: 0.85 });
+    this.RB(49.5, 0, 3.75, { kind: 'doubleHelix', colors: [stands[0], cup[1]], count: 340, scale: 0.98, life: 2.5, soundSize: 1.05 });
     // confetti motes (slow fall)
-    const confetti = (): ShellDef => ({ kind: 'peony', colors: [...COL.spectrum], count: 280, scale: 1.0, life: 4.3, gravity: 0.22, drag: 2.6, turbulence: 1.5, stretch: 0.012, size: 0.013, glitter: 0.04, sfx: 'fizz', soundSize: 0.6 });
+    const confetti = (): ShellDef => ({ kind: 'peony', colors: [stands[0], cup[1], '#FF655F'], count: 280, scale: 1.0, life: 4.3, gravity: 0.22, drag: 2.6, turbulence: 1.5, stretch: 0.012, size: 0.013, glitter: 0.04, sfx: 'fizz', soundSize: 0.6 });
     this.B(50.3, confetti(), 0, 4.45);
     this.B(51.0, confetti(), -0.72, 4.3);
     this.B(51.6, confetti(), 0.72, 4.36);
@@ -577,28 +611,49 @@ export class Director {
     this.RB(52.2, 0, 3.95, { kind: 'chrysanthemum', colors: [...COL.goldW], count: 500, scale: 0.92, life: 2.8, drag: 1.62, sfx: 'boom', soundSize: 1.05 });
     this.RB(53.3, 0, 3.8, { kind: 'ring', colors: [...COL.gold], count: 280, scale: 1.05, life: 2.4, drag: 1.5, ringTilt: 0.26, sfx: 'boom', soundSize: 1.0 });
     this.RB(53.9, -1.1, 3.25, { kind: 'peony', colors: [...COL.coral], count: 250, scale: 0.58, life: 2.0, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
-    this.RB(54.2, 1.1, 3.45, { kind: 'peony', colors: [...COL.azure], count: 250, scale: 0.58, life: 2.0, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
+    this.RB(54.2, 1.1, 3.45, { kind: 'peony', colors: stands, count: 250, scale: 0.58, life: 2.0, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
     this.RB(54.5, -0.1, 4.25, { kind: 'peony', colors: [...COL.emerald], count: 280, scale: 0.62, life: 2.1, drag: 1.62, sfx: 'boom', soundSize: 0.85 });
     this.RB(55.6, 0, 3.9, { kind: 'willow', colors: [...COL.gold], count: 360, scale: 1.12, life: 3.7, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 1.15 });
-    this.addCue(55.6, () => this.burst({ kind: 'peony', colors: [...COL.rose], count: 300, scale: 0.62, life: 2.2, drag: 1.65, sfx: 'none' }, [0, 3.9, 0]));
+    this.addCue(55.6, () => this.burst({ kind: 'peony', colors: stands, count: 300, scale: 0.62, life: 2.2, drag: 1.65, sfx: 'none' }, [0, 3.9, 0]));
     this.RB(56.9, 0.6, 3.5, { kind: 'peony', colors: [...COL.gold], count: 280, scale: 0.56, life: 2.2, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
 
     // ================= ACT 3 ECLIPSE 58–82 =================
-    this.RB(66.0, 0.0, 3.72, { kind: 'ring', colors: ['#FFF1D6', '#FFE0A8'], count: 220, scale: 1.5, life: 2.7, drag: 1.32, turbulence: 0.2, stretch: 0.11, ringTilt: 0.0, sfx: 'bigboom', soundSize: 1.5, hollow: 1.1, flashStrength: 0.12 }, { style: { tint: [1, 0.9, 0.72], width: 0.026 }, rocketX: -1.28, rocketY: 2.62 });
-    this.addCue(66.0, () => this.burst({ kind: 'peony', colors: ['#FFF1D6', '#FFDFA8'], count: 320, scale: 1.2, life: 2.9, drag: 1.32, turbulence: 0.26, stretch: 0.12, sfx: 'none', hollow: 1.1, flashStrength: 0.08, flat: 0.08 }, [0, 3.72, 0]));
-    this.sm(66.0, 66.95, 0.22);
-    this.addCue(66.05, () => this.playSfx('shimmer', { size: 1.2 }));
-    this.crackleAt(66.4, 0, 3.72, 1.0);
-    this.RB(67.7, 0.0, 3.72, { kind: 'ring', colors: ['#FFFFFF', '#FFE6C0'], count: 280, scale: 1.12, life: 2.7, drag: 1.5, ringTilt: 0.16, sfx: 'boom', soundSize: 1.0, hollow: 0.98, flashStrength: 0.3 }, { rocketX: 1.26, rocketY: 2.58 });
-    this.RB(68.8, -0.25, 3.6, { kind: 'willow', colors: ['#FFE9C6', '#FFD9A0'], count: 300, scale: 0.82, life: 3.6, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 0.95 });
-    this.RB(69.5, 0.3, 3.45, { kind: 'willow', colors: ['#FFE9C6', '#FFD9A0'], count: 300, scale: 0.82, life: 3.6, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 0.95 });
-    this.RB(71.55, 0.0, 3.72, { kind: 'chrysanthemum', colors: ['#FFF1D8', '#FFDFA8'], count: 460, scale: 1.36, life: 3.0, drag: 1.45, turbulence: 0.28, stretch: 0.135, sfx: 'bigboom', soundSize: 1.55, hollow: 1.1, flashStrength: 0.16, flat: 0.08 }, { dur: 1.1, rocketX: -1.28, rocketY: 2.62 });
-    this.addCue(71.55, () => this.burst({ kind: 'ring', colors: ['#FFE9C6', '#FFFFFF'], count: 190, scale: 1.5, life: 2.6, drag: 1.4, ringTilt: 0.1, sfx: 'none', hollow: 1.12, flashStrength: 0.08 }, [0, 3.72, 0]));
-    this.sm(71.55, 72.0, 0.26);
-    this.addCue(71.6, () => this.playSfx('shimmer', { size: 1.1 }));
-    this.RB(73.0, -1.15, 3.1, { kind: 'peony', colors: ['#FFF1D6', '#FFFFFF'], count: 280, scale: 0.62, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
-    this.RB(73.5, 1.15, 3.2, { kind: 'peony', colors: ['#FFF1D6', '#FFE2B0'], count: 280, scale: 0.62, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.8 });
-    this.RB(74.6, 0.0, 3.72, { kind: 'spiral', colors: ['#FFFFFF', '#FFE0A8'], count: 430, scale: 1.15, life: 2.8, drag: 1.5, ringTilt: 0.42, sfx: 'boom', soundSize: 1.1, hollow: 0.72, flashStrength: 0.35 }, { dur: 1.0, rocketX: 1.28, rocketY: 2.6 });
+    // Ejecta leave the limb in offset fans, not a second concentric shell.
+    const flare = (t: number, axis: number, count: number, energy: number) => {
+      this.addCue(t, () => {
+        const rand = mulberry32(Math.round(t * 1000));
+        const rays = Array.from({ length: 18 }, () => axis + (rand() + rand() - 1) * 0.49);
+        this.renderer.sparks.spawn(Math.floor(count * this.countScale), (i, s) => {
+          const a = rays[i % rays.length] + (rand() - 0.5) * 0.038;
+          const v = energy * (0.33 + 2.03 * rand()), r = ECLIPSE.R + 0.045 * rand();
+          s.x = Math.cos(a) * r; s.y = ECLIPSE.cy + Math.sin(a) * r; s.z = 0;
+          s.vx = Math.cos(a) * v; s.vy = Math.sin(a) * v; s.vz = (rand() - 0.5) * v * 0.7;
+          s.life = 0.89 + rand() * 1.74; s.cool = 0.76 + 0.34 * rand();
+          s.size = 0.0045 + 0.006 * rand(); s.seed = rand();
+          s.r = 0.71; s.g = 0.20 + rand() * 0.29; s.b = 0.034 + rand() * 0.12;
+          s.turb = 0.095; s.drag = 0.73 + rand() * 0.49; s.grav = 0.09 + rand() * 0.12;
+          s.buoy = 0; s.stretch = 0.055 + rand() * 0.098;
+        });
+      });
+    };
+    for (const [t, axis] of [[66, 0.47], [71.55, 3.64]]) {
+      this.addCue(t, () => {
+        this.playSfx('bigboom', { size: 1.48, pan: 0.3 * Math.cos(axis) });
+        this.haptic([16, 24, 28]);
+      });
+      flare(t, axis, 174, 1.24);
+      flare(t + 0.14, axis + Math.PI, 128, 1.03);
+      flare(t + 0.36, 2.14, 72, 0.73);
+      flare(t + 0.57, -1.45, 60, 0.91);
+      this.addCue(t + 0.05, () => this.playSfx('shimmer', { size: 1.1 }));
+    }
+    this.sm(66, 66.95, 0.22);
+    this.sm(71.55, 72, 0.26);
+    flare(67.7, 0.62, 122, 1.21);
+    flare(68.8, 3.78, 85, 1.1);
+    this.addCue(68.8, () => this.playSfx('distant', { size: 0.78, pan: -0.4 }));
+    flare(73.9, 3.52, 96, 1.07);
+    this.B(74.6, { kind: 'willow', colors: ['#FFBE68', '#FFE1AF'], count: 320, scale: 1.15, life: 3.2, gravity: 0.87, drag: 1.69, sfx: 'boom', soundSize: 1.1, hollow: 0.82, flashStrength: 0.12 }, 0, ECLIPSE.cy);
     this.RB(76.4, -0.6, 3.9, { kind: 'crossette', colors: ['#FFF1D6', '#FFFFFF'], count: 26, scale: 0.85, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 });
     this.RB(77.3, 0.65, 3.85, { kind: 'crossette', colors: ['#FFF1D6', '#FFE2B0'], count: 26, scale: 0.85, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 });
     this.RB(78.6, 0.0, 3.7, { kind: 'peony', colors: ['#FFF4E2', '#FFE9C6'], count: 380, scale: 0.9, life: 2.4, drag: 1.58, glitter: 0.12, sfx: 'boom', soundSize: 1.0 });
@@ -607,16 +662,16 @@ export class Director {
     this.RB(81.35, 0.85, 3.45, { kind: 'peony', colors: ['#FFE9C6', '#FFFFFF'], count: 250, scale: 0.55, life: 2.1, drag: 1.7, sfx: 'boom', soundSize: 0.8 });
 
     // ================= ACT 4 VOYAGER 82–104 =================
-    this.RB(88.5, 0.95, 3.55, { kind: 'peony', colors: ['#BFE9FF', '#E8F7FF'], count: 190, scale: 0.44, life: 2.8, drag: 1.45, turbulence: 0.3, sfx: 'distant', soundSize: 0.85 }, { dur: 0.8, style: { width: 0.013, alpha: 0.75 } });
-    this.RB(88.62, 0.95, 3.55, { kind: 'willow', colors: ['#9FDFFF', '#D8F4FF'], count: 120, scale: 0.34, life: 3.4, gravity: 0.9, drag: 1.85, sfx: 'none' }, { dur: 0.6, x0: 0.9 });
-    this.RB(92.7, 0.62, 3.75, { kind: 'peony', colors: ['#BFE9FF', '#E4F5FF'], count: 420, scale: 0.86, life: 2.9, drag: 1.45, glitter: 0.15, sfx: 'distant', soundSize: 1.1 }, { style: { tint: [0.65, 0.86, 1] } });
-    this.addCue(92.7, () => this.burst({ kind: 'ring', colors: ['#9FDFFF', '#E8F7FF'], count: 260, scale: 0.85, life: 2.6, drag: 1.55, ringTilt: 0.26, sfx: 'none', flashStrength: 0.2 }, [0.62, 3.75, 0]));
-    this.pistil(92.7, 0.62, 3.75, ['#FFE9C6'], 0.3);
-    // one light-day ticks
-    [96.0, 96.35, 96.7, 97.05, 97.4, 97.75].forEach((t, i) => {
-      this.B(t, { kind: 'peony', colors: ['#FFE6C2', '#BFE9FF'], count: 90, scale: 0.24, life: 3.2, gravity: 0.3, drag: 3.0, turbulence: 0.6, stretch: 0.02, size: 0.014, sfx: 'pop', soundSize: 0.3, flashStrength: 0.2 }, 1.3, 1.85 + i * 0.52);
-      this.addCue(t, () => this.playSfx('pop', { size: 0.3, pitch: 0.8 + i * 0.07, pan: 0.55 }));
-    });
+    // Mark the signal itself. Firing a separate rocket here used to hide
+    // the receiver and break the relationship between the scale and the beam.
+    this.B(88.5, { kind: 'ring', colors: ['#6BDDFF', '#E9F7FF'], count: 150, scale: 0.48, life: 2.35, drag: 1.15, gravity: 0.06, sfx: 'distant', soundSize: 0.77 }, VOYAGER_X, 5.1);
+    this.B(92.7, { kind: 'chrysanthemum', colors: ['#67CDFB', '#FFCD8E'], count: 150, streamers: 16, scale: 0.67, size: 0.008, gravity: 0.28, life: 2.65, sfx: 'distant', soundSize: 1.05 }, VOYAGER_X, 5.1);
+    // Six four-hour intervals, rising on the major ticks of the scale.
+    for (let i = 1; i <= 6; i++) {
+      const at = 96 + (i - 1) * 0.35;
+      this.B(at, { kind: 'peony', colors: ['#FFC276', '#9FE9FF'], count: 52, scale: 0.20, life: 1.45, gravity: 0.11, drag: 2.2, turbulence: 0.1, stretch: 0.03, size: 0.008, sfx: 'none', flashStrength: 0.15 }, VOYAGER_X, 0.54 + i * 0.76);
+      this.addCue(at, () => this.playSfx('pop', { size: 0.3, pitch: 0.8 + (i - 1) * 0.07, pan: -0.38 }));
+    }
     this.RB(98.8, 0.68, 3.95, { kind: 'willow', colors: ['#A8E4FF', '#FFE9C6'], count: 380, scale: 1.1, life: 3.9, gravity: 1.05, drag: 1.9, sfx: 'distant', soundSize: 1.15 }, { dur: 1.05, style: { tint: [0.62, 0.86, 1], width: 0.024 } });
     this.addCue(98.8, () => this.burst({ kind: 'peony', colors: ['#D8F4FF', '#FFFFFF'], count: 280, scale: 0.72, life: 2.4, drag: 1.55, turbulence: 0.3, sfx: 'none', flashStrength: 0.4 }, [0.68, 3.95, 0]));
     this.RB(100.7, 0.35, 3.4, { kind: 'peony', colors: ['#FFE9C6', '#FFF4E2'], count: 250, scale: 0.56, life: 2.1, drag: 1.65, sfx: 'distant', soundSize: 0.8 }, { style: { width: 0.014, alpha: 0.8 } });
@@ -626,27 +681,20 @@ export class Director {
     // ================= ACT 5 AI × MATH 104–130 =================
     this.addCue(129.15, () => { if (!this.fastForward) this.audio.duck(0.04, 0.35); });
     this.addCue(T.detonate - 0.04, () => { if (!this.fastForward) this.audio.duck(1.0, 0.15); });
-    this.RB(108.2, 0, 3.35, { kind: 'spiral', colors: [...COL.cyber], count: 480, scale: 1.18, life: 2.8, drag: 1.5, ringTilt: 0.42, sfx: 'bigboom', soundSize: 1.35 });
+    this.B(108.2, { kind: 'spiral', colors: ['#45B8F5', '#70F5FC'], count: 250, scale: 1.08, life: 2.3, drag: 1.5, ringTilt: 0.48, sfx: 'bigboom', soundSize: 1.19 }, 0, 3.35);
     this.sm(108.2, 108.62, 0.3);
-    const pingDefs: [number, number, number][] = [[111.0, -0.55, 2.05], [111.25, 0.55, 2.5], [111.5, -0.55, 3.0], [111.75, 0.55, 3.5], [112.0, -0.55, 4.0], [112.25, 0.55, 4.5]];
-    pingDefs.forEach(([t, x, y], i) => {
-      this.B(t, { kind: 'star', colors: ['#FFFFFF', '#FFE9C9', '#BFEFFF'], count: 140, scale: 0.3 + i * 0.035, life: 1.5, gravity: 0.25, drag: 2.3, turbulence: 0.25, stretch: 0.03, size: 0.014, sfx: 'pop', soundSize: 0.42 }, x, y);
-      this.addCue(t, () => this.playSfx('pop', { size: 0.5, pitch: 1.2 + i * 0.12, pan: x > 0 ? 0.4 : -0.4 }));
-    });
-    this.RB(113.7, 0, 3.35, { kind: 'saturn', colors: ['#6FE6FF', '#FFD9A0'], count: 440, scale: 1.05, life: 2.5, drag: 1.55, sfx: 'boom', soundSize: 1.05 });
-    this.RB(114.7, -0.5, 3.5, { kind: 'doubleHelix', colors: ['#6FE6FF', '#FFD9A0'], count: 380, scale: 0.85, life: 2.5, drag: 1.55, sfx: 'boom', soundSize: 0.95 });
-    this.RB(115.35, 0.5, 3.55, { kind: 'doubleHelix', colors: ['#8E9BFF', '#FFD9A0'], count: 380, scale: 0.85, life: 2.5, drag: 1.55, sfx: 'boom', soundSize: 0.95 });
-    this.RB(116.45, 0, 3.35, { kind: 'spiral', colors: [...COL.cyber], count: 520, scale: 1.38, life: 2.9, drag: 1.45, ringTilt: 0.5, sfx: 'bigboom', soundSize: 1.5 });
-    this.addCue(116.45, () => this.burst({ kind: 'ring', colors: ['#FFFFFF', '#BFEFFF'], count: 300, scale: 1.28, life: 2.5, drag: 1.5, ringTilt: 0.2, sfx: 'none' }, [0, 3.35, 0]));
-    this.sm(116.45, 116.9, 0.3);
-    this.crackleAt(116.75, 0, 3.35, 1.0);
-    this.RB(118.1, -1.0, 3.3, { kind: 'peony', colors: ['#6FE6FF', '#BFF4FF'], count: 240, scale: 0.56, life: 2.0, drag: 1.7, sfx: 'boom', soundSize: 0.75 }, { dur: 0.45 });
-    this.RB(118.32, 1.0, 3.4, { kind: 'peony', colors: ['#FFD9A0', '#FFE9C6'], count: 240, scale: 0.56, life: 2.0, drag: 1.7, sfx: 'boom', soundSize: 0.75 }, { dur: 0.45 });
-    this.RB(118.54, 0, 2.55, { kind: 'peony', colors: ['#FFFFFF', '#BFEFFF'], count: 230, scale: 0.5, life: 2.0, drag: 1.7, sfx: 'boom', soundSize: 0.75 }, { dur: 0.45 });
-    this.RB(118.76, 0.5, 4.2, { kind: 'peony', colors: ['#8E9BFF', '#BFF4FF'], count: 230, scale: 0.5, life: 2.0, drag: 1.7, sfx: 'boom', soundSize: 0.75 }, { dur: 0.45 });
-    this.RB(118.98, -0.5, 4.2, { kind: 'peony', colors: ['#FFD9A0', '#FFE9C6'], count: 230, scale: 0.5, life: 2.0, drag: 1.7, sfx: 'boom', soundSize: 0.75 }, { dur: 0.45 });
-    this.RB(120.0, 0, 3.4, { kind: 'chrysanthemum', colors: ['#FFFFFF', '#BFEFFF'], count: 540, scale: 1.15, life: 2.8, drag: 1.55, sfx: 'boom', soundSize: 1.15 });
-    this.pistil(120.0, 0, 3.4, ['#FFD9A0'], 0.42);
+    // Six impulses pull the spiral open. The central channel then stays clear
+    // until the fourteenth node lands and the lattice can be read in full.
+    for (let i = 0; i < 6; i++) {
+      const t = 111 + i * 0.25, x = i % 2 ? 1.32 : -1.32;
+      this.B(t, { kind: 'star', colors: ['#5AC6FF', '#ABF7FF'], count: 65, scale: 0.33, life: 1.24, gravity: 0.15, drag: 2.3, turbulence: 0.12, size: 0.008, sfx: 'none' }, x, 2.05 + i * 0.53);
+      this.addCue(t, () => this.playSfx('pop', { size: 0.4, pitch: 1.2 + i * 0.12, pan: x > 0 ? 0.4 : -0.4 }));
+    }
+    for (let i = 0; i < 5; i++) {
+      const side = i % 2 ? 1 : -1;
+      this.B(118.1 + i * 0.22, { kind: 'crossette', colors: ['#4496F7', '#7EE9FF'], count: 12, scale: 0.51, size: 0.007, life: 1.6, gravity: 0.41, soundSize: 0.57 }, side * 1.58, 2.12 + 0.58 * i);
+    }
+    this.RB(120, 0, 3.4, { kind: 'chrysanthemum', streamers: 39, colors: ['#57BDFF', '#CAF9FF'], count: 560, scale: 1.66, life: 2.8, drag: 1.35, sfx: 'boom', soundSize: 1.15 });
     this.RB(121.8, -0.7, 3.6, { kind: 'crossette', colors: ['#6FE6FF', '#FFD9A0'], count: 28, scale: 0.9, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 });
     this.RB(122.6, 0.7, 3.6, { kind: 'crossette', colors: ['#8E9BFF', '#BFEFFF'], count: 28, scale: 0.9, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 });
     this.RB(124.2, 0, 3.35, { kind: 'spiral', colors: [...COL.cyber], count: 520, scale: 1.28, life: 2.8, drag: 1.45, ringTilt: 0.45, sfx: 'bigboom', soundSize: 1.45 });
@@ -656,120 +704,44 @@ export class Director {
     // ================= FINALE 130+ =================
     this.addCue(T.detonate, () => {
       const O: [number, number, number] = [SINGULARITY[0], SINGULARITY[1], SINGULARITY[2]];
-      this.burst({ kind: 'peony', colors: ['#FFF6E6', '#FFE2B8'], count: 560, scale: 1.6, life: 3.3, drag: 1.35, turbulence: 0.34, stretch: 0.12, glitter: 0.18, sfx: 'bigboom', soundSize: 2.4 }, O);
+      this.burst({ kind: 'peony', colors: ['#FFF6E6', '#FFE2B8'], count: 228, scale: 1.8, life: 2.8, drag: 1.35, turbulence: 0.34, stretch: 0.12, glitter: 0.18, sfx: 'bigboom', soundSize: 2.4 }, O);
       this.burst({ kind: 'willow', colors: [...COL.gold], count: 380, scale: 1.3, life: 4.2, gravity: 1.08, drag: 1.85, sfx: 'none' }, O);
       this.burst({ kind: 'ring', colors: ['#FFF1D6', '#FFD9A0'], count: 300, scale: 1.68, life: 2.8, drag: 1.42, ringTilt: 0.12, sfx: 'none' }, O);
       this.burst({ kind: 'ring', colors: ['#FFFFFF', '#FFE6C2'], count: 260, scale: 1.25, life: 2.4, drag: 2.6, stretch: 0.02, ringTilt: 0.5, ringRoll: 0.4, sfx: 'none' }, O);
-      this.flashes.push({ t0: this.time, amount: 0.55, color: [1, 0.95, 0.85] });
+      this.flashes.push({ t0: this.time, amount: 0.14, color: [1, 0.95, 0.85] });
       this.haptic([30, 40, 60]);
     });
     this.sm(T.detonate, T.detonate + 0.95, 0.2);
     this.crackleAt(131.55, 0, 3.45, 1.5);
-    this.RB(132.5, -1.2, 3.2, { kind: 'peony', colors: [...COL.goldW], count: 300, scale: 0.82, life: 2.3, drag: 1.6, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(132.7, 1.2, 3.3, { kind: 'peony', colors: [...COL.gold], count: 300, scale: 0.82, life: 2.3, drag: 1.6, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(133.6, 0, 4.0, { kind: 'chrysanthemum', colors: [...COL.goldW], count: 520, scale: 1.0, life: 2.8, drag: 1.6, sfx: 'boom', soundSize: 1.05 }, { actStart: T.finale });
-    this.RB(134.0, -0.8, 3.5, { kind: 'willow', colors: [...COL.gold], count: 320, scale: 0.95, life: 3.6, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(134.35, 0.8, 3.6, { kind: 'willow', colors: [...COL.gold], count: 320, scale: 0.95, life: 3.6, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(134.8, 0, 4.05, { kind: 'ring', colors: [...COL.rose], count: 290, scale: 1.22, life: 2.5, drag: 1.5, ringTilt: 0.24, sfx: 'boom', soundSize: 1.0 }, { actStart: T.finale });
-    this.RB(135.4, -1.1, 3.4, { kind: 'peony', colors: [...COL.rose], count: 300, scale: 0.86, life: 2.3, drag: 1.58, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(135.55, 1.1, 3.5, { kind: 'peony', colors: [...COL.azure], count: 300, scale: 0.86, life: 2.3, drag: 1.58, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(135.7, 0, 6.2, { kind: 'peony', colors: [...COL.goldW], count: 360, scale: 0.88, life: 2.5, drag: 1.52, glitter: 0.16, sfx: 'boom', soundSize: 1.1 }, { actStart: T.finale, dur: 0.55 });
-    this.RB(136.7, 0, 6.28, { kind: 'crossette', colors: ['#FFD9A0', '#FF9DB0'], count: 28, scale: 0.86, life: 2.0, drag: 1.5, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale, dur: 0.55 });
-    this.RB(137.4, -1.15, 3.2, { kind: 'willow', colors: [...COL.gold], count: 300, scale: 0.85, life: 3.5, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(137.8, 1.15, 3.3, { kind: 'willow', colors: [...COL.gold], count: 300, scale: 0.85, life: 3.5, gravity: 1.1, drag: 1.95, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(139.4, -1.15, 3.05, { kind: 'peony', colors: [...COL.coral], count: 260, scale: 0.68, life: 2.2, drag: 1.62, sfx: 'boom', soundSize: 0.85 }, { actStart: T.finale });
-    this.RB(139.75, 1.15, 3.15, { kind: 'peony', colors: [...COL.gold], count: 260, scale: 0.68, life: 2.2, drag: 1.62, sfx: 'boom', soundSize: 0.85 }, { actStart: T.finale });
-    this.RB(140.6, 0, 6.15, { kind: 'peony', colors: [...COL.goldW], count: 420, scale: 1.0, life: 2.7, drag: 1.5, glitter: 0.16, sfx: 'boom', soundSize: 1.1 }, { actStart: T.finale, dur: 1.0 });
-    this.RB(141.6, -1.35, 4.85, { kind: 'peony', colors: [...COL.gold], count: 260, scale: 0.7, life: 2.3, drag: 1.6, sfx: 'boom', soundSize: 0.85 }, { actStart: T.finale });
-    this.RB(141.8, 1.35, 4.85, { kind: 'peony', colors: [...COL.rose], count: 260, scale: 0.7, life: 2.3, drag: 1.6, sfx: 'boom', soundSize: 0.85 }, { actStart: T.finale });
-    this.RB(142.0, 0, 6.25, { kind: 'chrysanthemum', colors: [...COL.goldW], count: 420, scale: 0.95, life: 2.7, drag: 1.55, sfx: 'boom', soundSize: 1.05 }, { actStart: T.finale, dur: 1.0 });
-    this.sm(141.8, 142.1, 0.35);
-    this.RB(143.0, -1.25, 3.4, { kind: 'chrysanthemum', colors: [...COL.goldW], count: 360, scale: 0.8, life: 2.6, drag: 1.62, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(143.15, 1.25, 3.5, { kind: 'chrysanthemum', colors: [...COL.rose], count: 360, scale: 0.8, life: 2.6, drag: 1.62, sfx: 'boom', soundSize: 0.95 }, { actStart: T.finale });
-    this.RB(143.35, 0, 4.2, { kind: 'ring', colors: [...COL.gold], count: 300, scale: 1.42, life: 2.6, drag: 1.5, ringTilt: 0.15, sfx: 'boom', soundSize: 1.05 }, { actStart: T.finale, dur: 1.0 });
-    // grand volley
-    this.RB(144.0, -1.15, 3.2, { kind: 'peony', colors: [...COL.gold], count: 250, scale: 0.8, life: 2.3, drag: 1.6, sfx: 'boom', soundSize: 0.85 }, { actStart: T.finale, dur: 0.5 });
-    this.RB(144.06, 1.18, 3.3, { kind: 'peony', colors: [...COL.rose], count: 250, scale: 0.8, life: 2.3, drag: 1.6, sfx: 'boom', soundSize: 0.85 }, { actStart: T.finale, dur: 0.5 });
-    this.RB(144.12, -0.9, 5.7, { kind: 'peony', colors: [...COL.azure], count: 240, scale: 0.78, life: 2.4, drag: 1.55, sfx: 'boom', soundSize: 0.85 }, { actStart: T.finale, dur: 0.5 });
-    this.RB(144.18, 0.9, 5.7, { kind: 'peony', colors: [...COL.gold], count: 240, scale: 0.78, life: 2.4, drag: 1.55, sfx: 'boom', soundSize: 0.85 }, { actStart: T.finale, dur: 0.5 });
-    this.RB(144.24, 0, 6.35, { kind: 'peony', colors: [...COL.goldW], count: 420, scale: 1.0, life: 2.7, drag: 1.5, glitter: 0.18, sfx: 'bigboom', soundSize: 1.35 }, { actStart: T.finale, dur: 0.5 });
-    this.sm(144.24, 144.68, 0.3);
-    this.crackleAt(144.5, 0, 6.3, 1.3);
-    this.RB(144.75, 0, 6.05, { kind: 'willow', colors: [...COL.gold], count: 360, scale: 1.1, life: 3.8, gravity: 1.1, drag: 1.9, sfx: 'boom', soundSize: 1.15 }, { actStart: T.finale, dur: 0.9 });
-    this.RB(144.95, -1.3, 3.0, { kind: 'peony', colors: [...COL.rose], count: 250, scale: 0.74, life: 2.3, drag: 1.6, sfx: 'boom', soundSize: 0.8 }, { actStart: T.finale, dur: 0.45 });
-    this.RB(145.15, 1.3, 3.1, { kind: 'peony', colors: [...COL.gold], count: 250, scale: 0.74, life: 2.3, drag: 1.6, sfx: 'boom', soundSize: 0.8 }, { actStart: T.finale, dur: 0.45 });
-    this.RB(145.9, 0, 6.25, { kind: 'ring', colors: [...COL.gold, ...COL.rose], count: 300, scale: 1.15, life: 2.7, drag: 1.5, ringTilt: 0.18, sfx: 'boom', soundSize: 1.0 }, { actStart: T.finale, dur: 0.85 });
-    this.RB(146.35, -1.2, 3.2, { kind: 'peony', colors: [...COL.gold], count: 240, scale: 0.62, life: 2.2, drag: 1.62, sfx: 'boom', soundSize: 0.8 }, { actStart: T.finale, dur: 0.45 });
-    this.RB(146.6, 1.2, 3.35, { kind: 'peony', colors: [...COL.rose], count: 240, scale: 0.62, life: 2.2, drag: 1.62, sfx: 'boom', soundSize: 0.8 }, { actStart: T.finale, dur: 0.45 });
-
-    // ================= VICTORIA HARBOUR GRAND FINALE (R2: pickets → fan → high burst → gold waterfall → closure) =================
-    const F = { actStart: T.finale };
-    // Wave A — sparse picket shots with air between them (tension before the wall)
-    this.RB(146.98, -0.95, 5.98, { kind: 'peony', colors: [...COL.gold], count: 170, scale: 0.5, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.72 }, { ...F, dur: 0.55 });
-    this.RB(147.1, 0.02, 6.2, { kind: 'peony', colors: [...COL.goldW], count: 180, scale: 0.54, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.72 }, { ...F, dur: 0.55 });
-    this.RB(147.22, 0.96, 5.98, { kind: 'peony', colors: [...COL.gold], count: 170, scale: 0.5, life: 2.1, drag: 1.65, sfx: 'boom', soundSize: 0.72 }, { ...F, dur: 0.55 });
-
-    // Wave B — alternating left / right fan (warm gold & rose), then two high rings
-    this.RB(147.78, -1.36, 6.02, { kind: 'peony', colors: [...COL.rose], count: 280, scale: 0.78, life: 2.4, drag: 1.55, glitter: 0.18, sfx: 'boom', soundSize: 0.95 }, { ...F, dur: 0.45 });
-    this.RB(147.92, 1.36, 6.02, { kind: 'peony', colors: [...COL.goldW], count: 280, scale: 0.78, life: 2.4, drag: 1.55, glitter: 0.18, sfx: 'boom', soundSize: 0.95 }, { ...F, dur: 0.45 });
-    this.RB(148.06, -0.72, 6.6, { kind: 'peony', colors: [...COL.goldW], count: 270, scale: 0.74, life: 2.4, drag: 1.55, sfx: 'boom', soundSize: 0.85 }, { ...F, dur: 0.45 });
-    this.RB(148.2, 0.72, 6.6, { kind: 'peony', colors: [...COL.rose], count: 270, scale: 0.74, life: 2.4, drag: 1.55, sfx: 'boom', soundSize: 0.85 }, { ...F, dur: 0.45 });
-    this.RB(148.34, -0.9, 6.74, { kind: 'ring', colors: [...COL.gold], count: 210, scale: 0.62, life: 2.3, drag: 1.55, ringTilt: 0.28, turbulence: 0.16, sfx: 'none' }, { ...F, dur: 0.45 });
-    this.RB(148.34, 0.9, 6.74, { kind: 'ring', colors: [...COL.gold], count: 210, scale: 0.62, life: 2.3, drag: 1.55, ringTilt: 0.28, turbulence: 0.16, sfx: 'none' }, { ...F, dur: 0.45 });
-
-    // Wave C — one high central main burst with two low side supports
-    this.RB(149.0, 0, 7.0, { kind: 'chrysanthemum', colors: [...COL.goldW, '#FFFFFF'], count: 420, scale: 1.0, life: 2.9, drag: 1.55, stretch: 0.16, glitter: 0.2, sfx: 'bigboom', soundSize: 1.55 }, { ...F, dur: 0.52 });
-    this.RB(149.04, -1.34, 5.78, { kind: 'peony', colors: [...COL.gold], count: 230, scale: 0.64, life: 2.3, drag: 1.58, sfx: 'none' }, { ...F, dur: 0.5 });
-    this.RB(149.04, 1.34, 5.78, { kind: 'peony', colors: [...COL.rose], count: 230, scale: 0.64, life: 2.3, drag: 1.58, sfx: 'none' }, { ...F, dur: 0.5 });
-    this.RB(149.08, 0, 6.98, { kind: 'ring', colors: [...COL.gold, '#FFFFFF'], count: 230, scale: 0.95, life: 2.5, drag: 1.5, ringTilt: 0.18, turbulence: 0.15, sfx: 'none' }, { ...F, dur: 0.52 });
-    this.sm(149.0, 149.34, 0.3);
-
-    // Wave D — golden waterfall: six tall willows pouring across the full width
-    const fall: [number, number, number][] = [[-1.4, 5.98, 0.86], [-0.84, 6.12, 0.9], [-0.28, 6.26, 0.96], [0.28, 6.26, 0.96], [0.84, 6.12, 0.9], [1.4, 5.98, 0.86]];
-    fall.forEach(([fx, fy, fs], k) => {
-      this.RB(150.08, fx, fy, {
-        kind: 'willow', colors: k % 2 ? ['#FFE2B8', '#FFD08A'] : ['#FFD9A0', '#FFC470'], count: 250,
-        scale: fs, life: 2.15, gravity: 1.25, drag: 2.05, stretch: 0.18, glitter: 0.18,
-        sfx: k === 2 ? 'bigboom' : (k === 5 ? 'boom' : 'none'), soundSize: k === 2 ? 1.5 : 1.0,
-      }, { ...F, dur: 0.55 });
-    });
-    this.crackleAt(150.38, 0, 6.25, 1.6);
-    this.sm(150.08, 150.5, 0.28);
-
-    // Wave E — three beats with strong scale contrast: low front row (151.12) → asymmetric fan (151.52) → ONE giant shell + full-width ring (152.05)
-    const dimCols = (cols: string[]) => cols.map((c) => mixHex(c, '#262631', 0.4));
-    // E1 — low front row, small shells (25–45% screen)
-    this.RB(151.12, -1.44, 5.62, { kind: 'peony', colors: [...COL.goldW], count: 190, scale: 0.54, life: 1.08, drag: 1.58, glitter: 0.18, sfx: 'boom', soundSize: 0.95, flashStrength: 0.22 }, { ...F, dur: 0.46, x0: -1.62 });
-    this.RB(151.12, -0.5, 5.74, { kind: 'peony', colors: [...COL.rose], count: 180, scale: 0.5, life: 1.08, drag: 1.58, sfx: 'none', flashStrength: 0.22 }, { ...F, dur: 0.46, x0: -0.42 });
-    this.RB(151.13, 0.68, 5.68, { kind: 'chrysanthemum', colors: [...COL.goldW], count: 200, scale: 0.54, life: 1.12, drag: 1.58, sfx: 'boom', soundSize: 0.95, flashStrength: 0.22 }, { ...F, dur: 0.46, x0: 0.52 });
-    this.RB(151.13, 1.44, 5.58, { kind: 'peony', colors: [...COL.gold], count: 180, scale: 0.5, life: 1.08, drag: 1.58, sfx: 'none', flashStrength: 0.22 }, { ...F, dur: 0.46, x0: 1.6 });
-    this.sm(151.12, 151.42, 0.34);
-    // E2 — asymmetric mid-high fan + far dim stars for depth
-    this.RB(151.46, -1.22, 6.4, { kind: 'willow', colors: [...COL.gold], count: 175, scale: 0.58, life: 1.28, drag: 1.9, gravity: 1.06, stretch: 0.17, sfx: 'boom', soundSize: 1.0, flashStrength: 0.22 }, { ...F, dur: 0.48, x0: -1.42 });
-    this.RB(151.46, -0.26, 6.66, { kind: 'chrysanthemum', colors: [...COL.rose], count: 165, scale: 0.52, life: 1.05, drag: 1.55, sfx: 'none', flashStrength: 0.2 }, { ...F, dur: 0.48, x0: -0.15 });
-    this.RB(151.48, 0.62, 6.58, { kind: 'peony', colors: [...COL.goldW], count: 155, scale: 0.5, life: 1.05, drag: 1.55, sfx: 'none', flashStrength: 0.2 }, { ...F, dur: 0.48, x0: 0.72 });
-    this.RB(151.48, 1.34, 6.74, { kind: 'willow', colors: [...COL.gold], count: 170, scale: 0.56, life: 1.28, drag: 1.9, gravity: 1.06, stretch: 0.17, sfx: 'none', flashStrength: 0.22 }, { ...F, dur: 0.48, x0: 1.5 });
-    this.RB(151.5, -1.72, 7.16, { kind: 'star', colors: dimCols(['#8AD2FF', '#FFFFFF']), count: 110, scale: 0.34, life: 1.55, drag: 1.6, turbulence: 0.14, sfx: 'none', flashStrength: 0.16 }, { ...F, dur: 0.46, x0: -1.56 });
-    this.RB(151.5, 1.68, 7.22, { kind: 'star', colors: dimCols(['#FFD9A0', '#FFFFFF']), count: 110, scale: 0.32, life: 1.55, drag: 1.6, turbulence: 0.14, sfx: 'none', flashStrength: 0.16 }, { ...F, dur: 0.46, x0: 1.56 });
-    this.sm(151.46, 151.78, 0.32);
-    // E3 — the ONE giant shell (≈110–120% screen width) with a hollow core + oversized ring + two low supports
-    this.RB(152.25, 0.08, 6.98, { kind: 'chrysanthemum', colors: [...COL.goldW, ...COL.gold], count: 285, scale: 1.46, life: 3.3, drag: 1.5, stretch: 0.15, glitter: 0.12, hollow: 0.58, flashStrength: 0.035, sfx: 'bigboom', soundSize: 1.75 }, { ...F, dur: 0.5, x0: 0.1 });
-    this.RB(152.27, 0.08, 6.92, { kind: 'ring', colors: [...COL.gold, ...COL.goldW], count: 160, scale: 1.66, life: 2.9, drag: 1.42, ringTilt: 0.14, turbulence: 0.16, sfx: 'none', flashStrength: 0.01 }, { ...F, dur: 0.5, x0: 0.1 });
-    // two lower side shells with a clear dark gap under the main burst
-    this.RB(152.38, -1.66, 4.18, { kind: 'peony', colors: [...COL.rose], count: 150, scale: 0.42, life: 2.0, drag: 1.6, glitter: 0.16, sfx: 'none', flashStrength: 0.16 }, { ...F, dur: 0.5, x0: -1.72 });
-    this.RB(152.48, 1.62, 4.26, { kind: 'peony', colors: [...COL.gold], count: 150, scale: 0.42, life: 2.0, drag: 1.6, glitter: 0.16, sfx: 'none', flashStrength: 0.16 }, { ...F, dur: 0.5, x0: 1.7 });
-    // near-water batteries at the edges (strong reflections, readable separate small shells)
-    this.RB(152.62, -1.68, 2.72, { kind: 'peony', colors: [...COL.goldW], count: 120, scale: 0.36, life: 1.9, drag: 1.65, sfx: 'pop', soundSize: 0.5, flashStrength: 0.14 }, { ...F, dur: 0.46, x0: -1.58 });
-    this.RB(152.72, 1.64, 2.82, { kind: 'peony', colors: [...COL.rose], count: 120, scale: 0.36, life: 1.9, drag: 1.65, sfx: 'none', flashStrength: 0.14 }, { ...F, dur: 0.46, x0: 1.58 });
-    this.crackleAt(152.58, 0, 6.8, 1.6);
-    this.crackleAt(152.88, 0, 6.7, 1.2);
-    this.addCue(152.4, () => this.arcFlash(0, 6.6, 0.15));
-    this.sm(152.25, 152.92, 0.2);
-
-    // Dark breath (≈0.55s of only falling embers) → afterglow willows return with the lettering
-    this.RB(153.58, -0.58, 6.76, { kind: 'willow', colors: ['#FFE2B8', '#FFC470'], count: 250, scale: 0.72, life: 4.0, gravity: 1.05, drag: 1.9, stretch: 0.18, sfx: 'none' }, { ...F, dur: 0.46 });
-    this.RB(153.58, 0.58, 6.76, { kind: 'willow', colors: ['#FFE2B8', '#FFC470'], count: 250, scale: 0.72, life: 4.0, gravity: 1.05, drag: 1.9, stretch: 0.18, sfx: 'none' }, { ...F, dur: 0.46 });
-    this.RB(153.7, 0, 6.78, { kind: 'ring', colors: [...COL.gold, '#FFFFFF'], count: 200, scale: 0.8, life: 2.6, drag: 1.5, ringTilt: 0.2, turbulence: 0.14, sfx: 'pop', soundSize: 0.85 }, { ...F, dur: 0.46 });
+    // Scale the highest shells with portrait height. Ports and lower shells
+    // remain attached to the buildings when the viewport changes.
+    for (const { at, dur, port, x, y, shell } of harbourScore()) {
+      const altitude = () => y + smoothstep(3.7, 5.3, y) *
+        clamp(0.52 * (this.endCam().dist * this.tanHalfFov() - 4.9), -0.35, 0.6);
+      const hero = !!shell.streamers;
+      let target: number | undefined;
+      this.addCue(at - dur, () => {
+        target = altitude();
+        this.launchRocket(at - dur, dur, PORTS[port][0], PORTS[port][1], x, target,
+          { width: hero ? 0.029 : 0.018, life: dur + (hero ? 0.9 : 0.36),
+            alpha: hero ? 0.82 : 0.56 }, shell.colors[0]);
+      });
+      this.addCue(at, () => {
+        const y1 = target ?? altitude();
+        target = undefined;
+        this.burst(shell, [x, y1, 0]);
+        if (hero) {
+          this.schedule(0.22, () => this.burst({ kind: 'peony', scale: 0.71, count: 156,
+            colors: ['#ff5246', '#ffa059'], drag: 2.28, stretch: 0.12, life: 1.15,
+            sfx: 'none', flashStrength: 0.05 }, [x, y1, 0]));
+        }
+      });
+    }
+    this.crackleAt(149.64, -0.18, 6.08, 0.84);
+    this.crackleAt(150.47, 0.7, 4.2, 0.9);
+    this.crackleAt(152.69, 0, 5.3, 1.36);
+    this.crackleAt(153.24, 0.35, 3.7, 0.84);
+    this.sm(152.78, 153.22, 0.36);
   }
 
   /** A single brief light point with a tiny halo (marching ruler in W47). */
@@ -777,7 +749,7 @@ export class Director {
     const c = hexToLinear(hex);
     this.renderer.sparks.spawn(1, (_i, s) => {
       s.x = x; s.y = y; s.z = 0; s.vx = 0; s.vy = 0.05; s.vz = 0;
-      s.life = life; s.cool = 1; s.size = size; s.seed = Math.random();
+      s.life = life; s.cool = 1; s.size = size; s.seed = this.random();
       s.r = c[0]; s.g = c[1]; s.b = c[2]; s.turb = 0.02; s.drag = 0.4; s.grav = 0.02; s.buoy = 0; s.stretch = 0;
     });
     this.glows.push({ pos: [x, y, 0], color: c, size: 0.15, alpha0: 0.3, rays: 1, t0: this.time, life: 0.35 });
@@ -789,34 +761,13 @@ export class Director {
     this.renderer.sparks.spawn(points, (i, s) => {
       const f = points > 1 ? i / (points - 1) : 0.5;
       const a = a0 + (a1 - a0) * f;
-      s.x = cx + Math.cos(a) * radius + (Math.random() - 0.5) * 0.008;
-      s.y = cy + Math.sin(a) * radius * 0.92 + (Math.random() - 0.5) * 0.008;
+      s.x = cx + Math.cos(a) * radius + (this.random() - 0.5) * 0.008;
+      s.y = cy + Math.sin(a) * radius * 0.92 + (this.random() - 0.5) * 0.008;
       s.z = 0;
-      s.vx = 0; s.vy = 0.045 + Math.random() * 0.03; s.vz = 0;
-      s.life = life * (0.85 + Math.random() * 0.25); s.cool = 1; s.size = size; s.seed = Math.random();
+      s.vx = 0; s.vy = 0.045 + this.random() * 0.03; s.vz = 0;
+      s.life = life * (0.85 + this.random() * 0.25); s.cool = 1; s.size = size; s.seed = this.random();
       s.r = c[0]; s.g = c[1]; s.b = c[2]; s.turb = 0.03; s.drag = 0.5; s.grav = 0.04; s.buoy = 0; s.stretch = 0;
     });
-  }
-
-  /** A row of slow drifting light points (used for the one-light-day ruler in W47). */
-  private yearLine(points: number, x0: number, y0: number, x1: number, y1: number, hex: string, size: number, life: number) {
-    const c = hexToLinear(hex);
-    this.renderer.sparks.spawn(points, (i, s) => {
-      const f = points > 1 ? i / (points - 1) : 0.5;
-      s.x = x0 + (x1 - x0) * f + (Math.random() - 0.5) * 0.014;
-      s.y = y0 + (y1 - y0) * f + (Math.random() - 0.5) * 0.014;
-      s.z = 0;
-      s.vx = 0; s.vy = 0.04 + Math.random() * 0.04; s.vz = 0;
-      s.life = life * (0.82 + Math.random() * 0.3); s.cool = 1; s.size = size; s.seed = Math.random();
-      s.r = c[0]; s.g = c[1]; s.b = c[2]; s.turb = 0.04; s.drag = 0.6; s.grav = 0.05; s.buoy = 0; s.stretch = 0;
-    });
-  }
-
-  /** Extra full-screen flash used at the two biggest harbour volleys. */
-  private arcFlash(x: number, y: number, amount: number) {
-    this.flashes.push({ t0: this.time, amount, color: [1, 0.93, 0.84] });
-    if (!this.fastForward) this.haptic([18, 24, 40]);
-    void x; void y;
   }
 
   // ================= lifecycle =================
@@ -827,6 +778,11 @@ export class Director {
     this.renderer.fluid.enabled = false;
     this.renderer.ribbons.clear();
     this.rockets = [];
+    this.ignition.fill(-100);
+    this.lightEvents = [];
+    this.random = mulberry32(2027);
+    this.aiQuietUntil = 0;
+    this.heroSparkAcc = 0;
     this.scheduled = [];
     this.glows = [];
     this.flashes = [];
@@ -836,6 +792,8 @@ export class Director {
     this.fluidAcc = 0; this.fluidFreeAcc = 0; this.fluidSplatCount = 0;
     this.fusion = null;
     this.lastUserFire = -100; this.lastAmbient = -100;
+    this.freeCounter = 0;
+    this.slowmos = this.slowmos.filter(s => s.t0 < T.free);
   }
 
   /** Start the experience at a global timeline second (0 = 2026 chapter, YEAR_DUR+120 = direct to finale). */
@@ -846,7 +804,7 @@ export class Director {
     this.playing = true;
     this.paused = false;
     this.showStartOffset = g;
-    if (g < YEAR_DUR - 0.05) {
+    if (g < YEAR_DUR) {
       this.phase = 'year';
       this.time = g;
       this.env.now = g;
@@ -887,13 +845,17 @@ export class Director {
 
   /** Debug: deterministically fast-forward to a global timeline second (pauses playback). */
   debugSeek(globalTarget: number) {
+    this.audio.stopAll();
+    this.showStartOffset = 0;
     const target = clamp(globalTarget, 0, TOTAL_DURATION + 30);
     this.resetTransient();
+    this.lastDtReal = 1 / 30;
+    this.swayX = this.swayTarget = 0;
     this.started = true;
     this.playing = false;
     this.fastForward = true;
     let guard = 0;
-    if (target < YEAR_DUR - 0.02) {
+    if (target < YEAR_DUR) {
       this.phase = 'year';
       this.time = 0;
       this.env.now = 0;
@@ -908,6 +870,7 @@ export class Director {
         this.processScheduled();
         this.stepRockets();
         this.renderer.update(1 / 30, this.time, defaultForces(), 1 / 30);
+        if (target - this.time < 0.57) this.renderer.render(this.buildFrame(), true);
         guard++;
       }
       this.fastForward = false;
@@ -925,15 +888,19 @@ export class Director {
     while (lo < hi) { const m = (lo + hi) >> 1; if (this.cues[m].t < start - 1e-4) lo = m + 1; else hi = m; }
     this.cueCursor = lo;
     while (this.time < legacyTarget - 1e-4 && guard < 8000) {
-      this.time += (1 / 30) * this.timeScale(this.time);
+      this.time += 1 / 30;
       if (this.time > legacyTarget) this.time = legacyTarget;
       this.env.now = this.time;
       this.processCuesAndSchedules();
       this.stepRockets();
       this.stepFluid(1 / 30);
       this.stepHeroRibbons(1 / 30);
-      if (this.time >= T.free) this.stepFree(1 / 30);
+      if (this.time >= T.free) {
+        if (this.lastAmbient < 0) this.lastAmbient = T.free - 0.66;
+        this.updateFreeInput(1 / 30);
+      }
       this.renderer.update((1 / 30) * this.timeScale(this.time), this.time, this.computeForces(this.time), 1 / 30);
+      if (legacyTarget - this.time < 0.72) this.renderer.render(this.buildFrame(), true);
       guard++;
     }
     this.fastForward = false;
@@ -971,15 +938,19 @@ export class Director {
 
   // ================= stepping =================
   step(dtReal: number) {
-    this.lastDtReal = dtReal;
+    this.lastDtReal = Math.min(dtReal, 0.067);
     this.swayX += (this.swayTarget - this.swayX) * Math.min(1, dtReal * 3.0);
     if (!this.started || !this.playing || this.paused) return;
-    dtReal = Math.min(dtReal, 0.05);
+    // Audio is scheduled in absolute seconds. Slow motion affects particles
+    // only: the score, shutters, captions and apex cues share one clock.
+    const score = this.audio.scoreTime(this.phase);
+    dtReal = score === null ? dtReal : Math.max(0, score - this.time);
+    if (dtReal === 0) return;
     if (this.phase === 'year') { this.stepYear(dtReal); return; }
     const ts = this.timeScale(this.time);
-    const dtShow = dtReal * ts;
+    const dtShow = Math.min(dtReal, 0.067) * ts;
     const prevTime = this.time;
-    this.time += dtShow;
+    this.time += dtReal;
     this.env.now = this.time;
     if (this.time >= T.free && prevTime < T.free) this.enterFreeMode();
     this.processCuesAndSchedules();
@@ -987,7 +958,6 @@ export class Director {
     this.stepRockets();
     this.stepFluid(dtShow);
     this.stepHeroRibbons(dtShow);
-    if (this.time >= T.free) this.stepFree(dtShow);
     this.renderer.update(dtShow, this.time, this.computeForces(this.time), dtReal);
   }
 
@@ -998,16 +968,35 @@ export class Director {
       this.renderer.fluid.clear();
       this.renderer.fluid.enabled = true;
     }
-    this.lastAmbient = this.time;
+    this.lastAmbient = this.time - 0.66;
   }
 
   private stepRockets() {
     for (const r of this.rockets) {
       if (r.done) continue;
       const u = clamp((this.time - r.t0) / r.dur, 0, 1);
-      const k = 1 - Math.pow(1 - u, 1.7);
+      const docked = this.phase === 'main' && this.time >= T.finale;
+      const k = 1 - Math.pow(1 - u, docked ? 1.38 : 1.7);
       const y = r.y0 + (r.y1 - r.y0) * k;
-      const x = r.x0 + (r.x1 - r.x0) * (1 - Math.pow(1 - u, 1.35)) + Math.sin(u * 7.0 + r.seed) * 0.03 * (1 - u * 0.5);
+      const x = r.x0 + (r.x1 - r.x0) * (docked ? u : 1 - Math.pow(1 - u, 1.35))
+        + Math.sin(Math.PI * u) * Math.sin(u * 7 + r.seed) * 0.028;
+      // Secondary grains follow the travelled segment, independent of fps.
+      if (docked) {
+        const count = Math.floor(u * r.dur * 115 * this.countScale) - r.shed;
+        if (count > 0) {
+          r.shed += count;
+          this.renderer.sparks.spawn(count, (i, s) => {
+            const v = (i + this.random()) / count;
+            s.x = lerp(r.cx, x, v); s.y = lerp(r.cy, y, v); s.z = 0;
+            s.seed = this.random();
+            s.vx = (this.random() - 0.5) * 0.27; s.vy = 0.18 * s.seed; s.vz = 0;
+            s.life = 0.51 + 1.22 * this.random(); s.cool = 0.87;
+            s.size = 0.007 + 0.009 * s.seed; s.stretch = 0.13;
+            s.r = 1; s.g = 0.46 + s.seed * 0.32; s.b = 0.12;
+            s.drag = 1.2; s.grav = 0.56; s.turb = 0.22; s.buoy = 0;
+          });
+        }
+      }
       r.cx = x; r.cy = y; r.cu = u;
       if (u >= 1) { r.ribbon?.stop(); r.done = true; }
       else r.ribbon?.push(x, y, 0);
@@ -1019,27 +1008,20 @@ export class Director {
     this.heroSparkAcc += dt;
     const emitSpark = (x: number, y: number, tint: [number, number, number]) => {
       this.renderer.sparks.spawn(1, (_i, s) => {
-        s.x = x + (Math.random() - 0.5) * 0.02; s.y = y + (Math.random() - 0.5) * 0.02; s.z = 0;
-        s.vx = (Math.random() - 0.5) * 0.12; s.vy = -0.08 - Math.random() * 0.12; s.vz = 0;
-        s.life = 0.7 + Math.random() * 0.5; s.cool = 1; s.size = 0.0075; s.seed = Math.random();
+        s.x = x + (this.random() - 0.5) * 0.02; s.y = y + (this.random() - 0.5) * 0.02; s.z = 0;
+        s.vx = (this.random() - 0.5) * 0.12; s.vy = -0.08 - this.random() * 0.12; s.vz = 0;
+        s.life = 0.7 + this.random() * 0.5; s.cool = 1; s.size = 0.0075; s.seed = this.random();
         s.r = tint[0]; s.g = tint[1]; s.b = tint[2];
         s.turb = 0.5; s.drag = 1.4; s.grav = 0.15; s.buoy = 0; s.stretch = 0.025;
       });
     };
     const t = this.time;
-    if (t >= 11.0 && t <= 15.1 && this.artRibbonA) {
-      const v = clamp((t - 11.0) / 4.1, 0, 1);
-      const th = lerp(2.95, 0.62, 1 - Math.pow(1 - v, 1.3));
-      const x = 0.55 + 1.32 * Math.cos(th), y = 3.28 + 1.32 * Math.sin(th) * 0.5;
-      this.artRibbonA.push(x, y, 0.05);
-      if (this.heroSparkAcc > 0.045) emitSpark(x, y, [0.62, 0.8, 1.0]);
-    }
-    if (t >= 18.9 && t <= 21.6 && this.artRibbonB) {
-      const v = clamp((t - 18.9) / 2.7, 0, 1);
-      const th = lerp(-0.75, -2.25, v);
-      const x = 0.55 + 1.32 * Math.cos(th), y = 3.28 + 1.32 * Math.sin(th) * 0.5;
-      this.artRibbonB.push(x, y, 0.05);
-      if (this.heroSparkAcc > 0.045) emitSpark(x, y, [0.72, 0.86, 1.0]);
+    const outbound = t >= 11 && t <= 15.1;
+    const returning = t >= 18.9 && t <= 21.6;
+    if (outbound || returning) {
+      const [x, y] = artemisPath(returning, returning ? (t - 18.9) / 2.7 : (t - 11) / 4.1);
+      (returning ? this.artRibbonB : this.artRibbonA)?.push(x, y, 0);
+      if (this.heroSparkAcc > 0.045) emitSpark(x, y, [1, 0.62, 0.29]);
     }
     if (this.heroSparkAcc > 0.045) this.heroSparkAcc = 0;
   }
@@ -1059,13 +1041,12 @@ export class Director {
           this.fluidAcc -= 1;
           const k = this.fluidSplatCount++;
           const a = t * 1.75 + k * 2.39996;
-          const rad = 0.05 + 0.03 * Math.sin(t * 0.6 + k * 0.7);
-          const px = c[0] + Math.cos(a) * rad * 0.72;
-          const py = c[1] + Math.sin(a) * rad * 0.5;
-          const phase = Math.floor(t / 1.7) % 2;
-          const pal = phase === 0 ? [1.0, 0.64, 0.26] : [0.08, 0.62, 1.0];
-          const tint = k % 5 === 4 ? [0.82, 0.86, 1.0] : pal;
-          const b = 0.09 * env;
+          const open = smoothstep(109.2, 113.7, t) * (1 - smoothstep(119.6, 123.0, t));
+          const rad = 0.08 + 0.04 * Math.sin(t * 0.6 + k * 0.7);
+          const px = c[0] + Math.cos(a) * rad + (k % 2 ? 1 : -1) * open * 0.27;
+          const py = c[1] + Math.sin(a) * (rad * 0.5 + open * 0.15);
+          const tint = k % 4 === 0 ? [0.08, 0.08, 0.78] : [0.017, 0.29, 0.93];
+          const b = 0.065 * env;
           fluid.splat(px, py, (-Math.sin(a) * 0.5 - Math.cos(a) * 0.12) * env, (Math.cos(a) * 0.5 - Math.sin(a) * 0.12) * env, tint[0] * b, tint[1] * b, tint[2] * b, 0.00082);
         }
       }
@@ -1088,29 +1069,32 @@ export class Director {
     }
   }
 
-  private stepFree(dt: number) {
-    // Note: intentional local copies
-    void dt;
-  }
-
   // ambient fireworks in free mode are handled via updateFreeInput/time checks
   private ambientFire() {
-    const palettes = [COL.gold, COL.goldW, COL.rose, COL.azure, COL.emerald, COL.champagne, COL.violet, COL.cyan];
+    const palettes = [COL.iceGold, COL.champagne, COL.azure, COL.violet];
     const kinds: ShellDef['kind'][] = ['peony', 'chrysanthemum', 'willow', 'ring', 'spiral', 'saturn', 'crossette', 'doubleHelix'];
-    const col = palettes[Math.floor(Math.random() * palettes.length)];
-    const kind = kinds[Math.floor(Math.random() * kinds.length)];
-    const side = Math.random() < 0.5 ? -1 : 1;
-    const low = Math.random() < 0.3;
-    const x = side * (low ? 1.3 + Math.random() * 0.25 : 1.22 + Math.random() * 0.4);
-    const y = low ? 3.0 + Math.random() * 0.5 : 5.05 + Math.random() * 0.75;
-    const def: ShellDef = { kind, colors: [...col], count: kind === 'crossette' ? 26 : 320, scale: low ? 0.44 : (kind === 'willow' ? 0.62 : 0.54 + Math.random() * 0.24), life: kind === 'willow' ? 3.2 : 2.4, drag: kind === 'willow' ? 1.95 : undefined, gravity: kind === 'willow' ? 1.1 : undefined, sfx: kind === 'ring' ? 'pop' : 'boom', soundSize: 0.8 };
-    const dur = 0.8 + Math.random() * 0.25;
-    this.launchRocket(this.time, dur, x * 0.75, 0.05, x, y, undefined, col[0]);
+    const col = palettes[Math.floor(this.random() * palettes.length)];
+    const kind = this.time < T.free + 1.68 ? 'willow' : kinds[Math.floor(this.random() * kinds.length)];
+    const side = this.random() < 0.5 ? -1 : 1;
+    const low = this.time > T.free + 2 && this.random() < 0.3;
+    const x = side * (low ? 1.3 + this.random() * 0.25 : 1.22 + this.random() * 0.4);
+    const y = low ? 3.0 + this.random() * 0.5 : 4.66 + this.random() * 0.85;
+    const def: ShellDef = { kind, colors: [...col], count: kind === 'crossette' ? 26 : 320, scale: low ? 0.44 : (kind === 'willow' ? 0.62 : 0.54 + this.random() * 0.24), life: kind === 'willow' ? 3.2 : 2.4, drag: kind === 'willow' ? 1.95 : undefined, gravity: kind === 'willow' ? 1.1 : undefined, sfx: kind === 'ring' ? 'pop' : 'boom', soundSize: 0.8 };
+    if (this.time < T.free + 1.68) {
+      def.colors = ['#ffb14d', '#88ceff']; def.scale = 0.99;
+      def.stretch = 0.23; def.size = 0.013; def.count = 214;
+    }
+    const dur = 0.79;
+    this.launchRocket(this.time, dur, x * 0.75, 0.05, x, y, { life: 1.38 }, col[0]);
     this.schedule(dur, () => this.burst(def, [x, y, 0]));
   }
 
   private computeForces(t: number): SparkForces {
     const f = defaultForces();
+    if (t >= T.finale) {
+      f.wind = [0.13 + 0.055 * Math.cos(t), 0.015, 0.02];
+      f.curl = 0.76;
+    }
     if (t >= 103.8 && t < 131.0) {
       const env = smoothstep(104, 107.5, t) * (1 - smoothstep(125.6, 129.0, t));
       f.vortex = [VORTEX_CENTER[0], VORTEX_CENTER[1], VORTEX_CENTER[2], 0.34 * env];
@@ -1208,7 +1192,7 @@ export class Director {
     const t = this.time;
     const cam = this.currentCam();
     // ambient shells when idle
-    if (this.freeActive() && t > this.aiQuietUntil && t - this.lastUserFire > 1.5 && t - this.lastAmbient > 1.75) {
+    if (this.freeActive() && !this.press && t > this.aiQuietUntil && t - this.lastUserFire > 1.5 && t - this.lastAmbient > 1.75) {
       this.lastAmbient = t;
       this.ambientFire();
     }
@@ -1218,7 +1202,13 @@ export class Director {
       const held = (performance.now() - p.t0) / 1000;
       if (held > 0.3) {
         p.charging = true;
+        const previous = p.charge;
         p.charge = clamp((held - 0.3) / 0.95, 0, 1);
+        const step = [1, 0.85, 0.5, 0.15].findIndex(v => previous < v && p.charge >= v);
+        if (step >= 0) {
+          this.playSfx('charge', { pitch: [2, 1.5, 1.25, 1][step], pan: p.lx / this.cssW - 0.5 });
+          if (step === 0) this.haptic(10);
+        }
         this.hooks.onCharge?.(p.charge, true);
         // sparkle feedback at pointer
         const [wx, wy] = this.screenToWorld(p.lx, p.ly, cam);
@@ -1226,15 +1216,13 @@ export class Director {
         if (p.sparkAcc > 0.035) {
           p.sparkAcc = 0;
           const col = this.lastPalette;
-          const tNow = this.time;
           this.renderer.sparks.spawn(1, (_i, s) => {
-            const a = Math.random() * 6.283;
+            const a = this.random() * 6.283;
             s.x = wx + Math.cos(a) * 0.06; s.y = Math.max(0.3, wy + Math.sin(a) * 0.06); s.z = 0;
             s.vx = -Math.sin(a) * 0.5; s.vy = Math.cos(a) * 0.5 + 0.2; s.vz = 0;
-            s.life = 0.45 + 0.2 * p.charge; s.cool = 1; s.size = 0.008 + 0.006 * p.charge; s.seed = Math.random();
-            s.r = 1; s.g = 0.86; s.b = 0.64; s.turb = 0.4; s.drag = 1.8; s.grav = 0.1; s.buoy = 0; s.stretch = 0.03;
+            s.life = 0.45 + 0.2 * p.charge; s.cool = 1; s.size = 0.008 + 0.006 * p.charge; s.seed = this.random();
+            [s.r, s.g, s.b] = col; s.turb = 0.4; s.drag = 1.8; s.grav = 0.1; s.buoy = 0; s.stretch = 0.03;
           });
-          void tNow;
         }
       }
     }
@@ -1426,164 +1414,158 @@ export class Director {
       trail.tau = 0.86; trail.soft = 0.34;
       post.bloomStrength = 0.95; post.reflect = 0.68; post.ripple = 0.65;
       if (!this.started) {
-        f.dial = { progress: (realT * 1.1) % YEAR_WEEKS_COUNT, alpha: 0.7, center: [0, 1.06], rxWorld: DIAL_RX * 0.86, ryWorld: DIAL_RY * 0.86, colors: this.dialColors, pulse: 1.0 };
+        const hasGift = !!(this.gift.name || this.gift.blessing || this.hasPhotos);
+        const halfH = cam.dist * this.tanHalfFov(cam.fov);
+        const radius = Math.min(1.57, halfH * (hasGift ? .27 : .398));
+        post.bloomStrength = .46;
+        f.dial = { progress: (realT * 4) % YEAR_WEEKS_COUNT, alpha: 1,
+          center: [0, cam.y + (hasGift ? -.08 : .068) * halfH], rxWorld: radius, ryWorld: radius * .96,
+          colors: this.dialColors, pulse: .88, cover: true };
       }
       void s;
     } else if (t < 35) {
-      // ACT 1 — ARTEMIS II
-      const uu = t - 10;
+      // ACT 1 — ARTEMIS II. Silver regolith, cobalt earthshine, amber radio trace.
       const bo = smoothstep(15.2, 15.55, t) * (1 - smoothstep(18.7, 18.98, t));
-      const dim = 1 - 0.93 * bo;
-      cam.y += 0.12 * smoothstep(0, 6, uu) - 0.05 * smoothstep(23, 27, uu);
-      cam.dist *= 1 - 0.03 * smoothstep(0, 5, uu) + 0.02 * smoothstep(23, 27, uu);
-      stars.intensity = (0.86 + 0.12 * smoothstep(12, 20, t)) * dim;
-      stars.twinkle = 0.65;
-      stars.parallax = [this.swayX * 0.012, 0.0];
-      stars.tint = [0.84, 0.9, 1.0]; stars.tint2 = [1, 0.88, 0.72];
-      const mAppear = smoothstep(10.0, 11.0, t);
-      const mMove = easeOutCubic(clamp((t - 10.1) / 3.2, 0, 1));
-      const mFade = 1 - smoothstep(33.3, 35.0, t);
-      if (mAppear * mFade > 0.001) {
+      const appear = smoothstep(10, 11, t);
+      const fade = 1 - smoothstep(19.4, 25.4, t);
+      stars.intensity = (0.48 + 0.13 * smoothstep(20, 29, t)) * (1 - 0.96 * bo);
+      stars.twinkle = 0.48;
+      stars.parallax = [this.swayX * 0.012, (t - 10) * 0.0007];
+      stars.tint = [0.5, 0.7, 1.0]; stars.tint2 = [1, 0.88, 0.72];
+      if (appear * fade > 0.001) {
         bodies.moon = {
-          world: [0.55, lerp(1.15, 3.28, mMove)], radius: 1.3,
-          light: [-0.62, 0.42, 0.68], intensity: mAppear * mFade * (1 - 0.86 * bo) * 0.92,
-          earthshine: 0.85 + 0.5 * bo,
+          world: [MOON.cx, lerp(2.72, MOON.cy, easeOutCubic(clamp((t - 10) / 2.4, 0, 1)))], radius: 1.25,
+          light: [-0.87, 0.45, 0.23 - 0.12 * smoothstep(11, 19, t)],
+          intensity: appear * fade * (1 - 0.96 * bo) * 0.93, earthshine: 0.90,
         };
       }
-      const eAppear = smoothstep(10.8, 12.2, t) * mFade;
-      if (eAppear > 0.001) {
-        bodies.earth = { world: [-1.2, 4.5], radius: 0.27, light: [0.55, 0.28, 0.8], intensity: eAppear * (1 - 0.8 * bo) * 0.85 };
+      const earth = smoothstep(10.2, 11.2, t) * (1 - smoothstep(21.8, 24.4, t));
+      if (earth > 0.001) {
+        bodies.earth = { world: ARTEMIS_EARTH, radius: 0.224, light: [-0.86, 0.34, 0.37], intensity: earth * (1 - 0.93 * bo) * 0.82 };
       }
-      const mixO = smoothstep(12.3, 16.2, t);
       formations.push(mkForm({
-        layerA: SHAPE_INDEX.dust, layerB: SHAPE_INDEX.orbit, mix: mixO, mixSpread: 0.45, breath: 0.03,
-        spread: 0.0, sizeScale: 0.92, bright: 0.62 * smoothstep(12.0, 13.5, t) * (1 - smoothstep(33.3, 34.9, t)) * (1 - 0.94 * bo),
-        colA: [0.82, 0.9, 1.0], colB: [0.88, 0.93, 1.0], twinkle: 0.45, glintFrac: 0.07, swirl: 0.05 * Math.sin(uu * 0.3),
+        layerA: SHAPE_INDEX.orbit, layerB: SHAPE_INDEX.orbit, breath: 0.002,
+        sizeScale: 0.74, bright: 0.56 * smoothstep(11, 13.2, t) * (1 - smoothstep(21.6, 23.1, t)) * (1 - bo),
+        colA: [0.27, 0.58, 1.0], colB: [1.0, 0.66, 0.32], twinkle: 0.18, glintFrac: 0.01,
       }));
-      trail.tau = 0.8; trail.soft = 0.34;
-      post.bloomStrength = 0.9; post.reflect = 0.64 * (1 - 0.7 * bo); post.exposure = 1 - 0.18 * bo;
-      post.saturation = 1.06;
-      // hero glows: artemis trajectory + rocket heads
-      if (t >= 11.0 && t <= 15.1) {
-        const v = clamp((t - 11.0) / 4.1, 0, 1);
-        const th = lerp(2.95, 0.62, 1 - Math.pow(1 - v, 1.3));
-        glowsOut.push({ pos: [0.55 + 1.32 * Math.cos(th), 3.28 + 1.32 * Math.sin(th) * 0.5, 0.05], size: 0.45, color: [0.72, 0.86, 1.0], alpha: 0.6, rays: 1 });
-      }
-      if (t >= 18.9 && t <= 21.6) {
-        const v = clamp((t - 18.9) / 2.7, 0, 1);
-        const th = lerp(-0.75, -2.25, v);
-        glowsOut.push({ pos: [0.55 + 1.32 * Math.cos(th), 3.28 + 1.32 * Math.sin(th) * 0.5, 0.05], size: 0.5, color: [0.78, 0.9, 1.0], alpha: 0.66, rays: 1 });
+      trail.tau = 0.67; trail.soft = 0.31;
+      post.bloomStrength = 0.81; post.reflect = 0.47 * (1 - bo); post.exposure = 1 - 0.39 * bo;
+      post.saturation = 1.06; post.horizonGlow = 0.64 * (1 - bo);
+      const returning = t >= 18.9 && t <= 21.6;
+      if ((t >= 11 && t <= 15.1) || returning) {
+        const [x, y] = artemisPath(returning, returning ? (t - 18.9) / 2.7 : (t - 11) / 4.1);
+        glowsOut.push({ pos: [x, y, 0], size: 0.27, color: [1, 0.73, 0.39], alpha: 1.8, rays: 1.9 });
       }
     } else if (t < 58) {
-      // ACT 2 — WORLD CUP 48
-      const bt = (t - 35) % 0.5;
-      const pulse = Math.exp(-bt / 0.13);
-      cam.y += 0.03 * Math.sin((t - 35) * Math.PI) + 0.028 * pulse;
-      cam.dist *= 0.985;
-      stars.intensity = 0.92; stars.twinkle = 0.85;
+      // ACT 2 — WORLD CUP 48. Gold lettering inside the emerald stands.
+      const pulse = Math.exp(-((t - 35) % 0.5) / 0.13);
+      stars.intensity = 0.44; stars.twinkle = 0.67;
       stars.parallax = [this.swayX * 0.014, Math.sin((t - 35) * 0.6) * 0.006];
-      let A = SHAPE_INDEX.dust, B = SHAPE_INDEX.ring48, mix = 0, swirl = 0.1, spread = 0.02, breath = 0.04, bright = 0.9 * smoothstep(35.1, 36.4, t);
-      if (t < 38.4) { mix = smoothstep(35.0, 38.0, t); swirl = (1 - mix) * 1.6 + 0.1 * Math.sin(uu0(t) * 0.5); }
-      else if (t < 47.4) { A = SHAPE_INDEX.ring48; B = SHAPE_INDEX.text48; mix = smoothstep(38.9, 42.4, t); swirl = (1 - mix) * 0.9; breath = 0.02 + 0.02 * (1 - mix); bright *= 0.95 + 0.1 * smoothstep(42.4, 43.4, t); }
-      else if (t < 52.0) { A = SHAPE_INDEX.text48; B = SHAPE_INDEX.ring48; mix = smoothstep(47.5, 51.0, t); swirl = (1 - mix) * 0.9; breath = 0.02 + 0.02 * mix; }
-      else { A = SHAPE_INDEX.ring48; B = SHAPE_INDEX.dust; mix = smoothstep(53.5, 56.3, t); swirl = mix * 1.0; bright *= 1 - smoothstep(53.6, 56.3, t); }
+      stars.tint = [0.29, 0.85, 0.65]; stars.tint2 = [1, 0.67, 0.28];
+      const focus = smoothstep(39.1, 42.5, t) * (1 - smoothstep(47.2, 49.7, t));
+      const fade = 1 - smoothstep(50.2, 54.1, t);
+      const arena = smoothstep(35.1, 37.4, t) * fade;
       formations.push(mkForm({
-        layerA: A, layerB: B, mix, mixSpread: 0.45, breath, spread, sizeScale: 0.96, bright: bright * 0.82,
-        colA: [0.52, 1.0, 0.72], colB: [1.0, 0.82, 0.44], twinkle: 0.4, glintFrac: 0.06, swirl,
+        layerA: SHAPE_INDEX.dust, layerB: SHAPE_INDEX.ring48, mix: arena, mixSpread: 0.4,
+        breath: 0.006, spread: 0.007, sizeScale: 0.96, bright: arena * (0.63 + 0.20 * pulse) * (1 - 0.21 * focus),
+        colA: [0.035, 0.95, 0.57], colB: [1, 0.78, 0.37], twinkle: 0.32, glintFrac: 0.024, swirl: 0.09 * Math.sin((t - 35) * 0.62),
       }));
-      trail.tau = 0.72; trail.soft = 0.32;
-      post.bloomStrength = 0.92; post.reflect = 0.64; post.saturation = 1.1; post.exposure = 1.0;
-    } else if (t < 82) {
-      // ACT 3 — TOTAL SOLAR ECLIPSE
-      const uu = t - 58;
-      cam.y -= 0.05 * smoothstep(0, 5, uu);
-      cam.dist *= 0.99 - 0.035 * smoothstep(0, 9, uu) * (1 - smoothstep(70, 81, t));
-      stars.intensity = (0.55 + 0.42 * smoothstep(58, 63.5, t)) * (1 - 0.25 * smoothstep(75, 81.5, t));
-      stars.twinkle = 0.6; stars.tint = [0.86, 0.9, 1.0]; stars.tint2 = [1, 0.9, 0.78];
-      stars.parallax = [this.swayX * 0.012, 0];
-      const env = smoothstep(58.0, 61.8, t) * (1 - smoothstep(75.3, 78.3, t));
-      if (t >= 57.9 && env > 0.002) {
-        const R = lerp(0.46, 0.94, smoothstep(58.0, 61.8, t)) * (1 - 0.35 * smoothstep(75.3, 78.3, t));
-        const spike = 0.35 + 0.65 * Math.exp(-Math.pow((t - 63.0) / 1.15, 2)) + 0.5 * Math.exp(-Math.pow((t - 73.9) / 0.85, 2)) + 0.6 * Math.exp(-Math.pow((t - 66.0) / 0.85, 2)) + 0.55 * Math.exp(-Math.pow((t - 71.55) / 0.95, 2));
-        bodies.eclipse = {
-          world: [0, 3.72], radius: R,
-          corona: smoothstep(59.4, 63.2, t) * (1 - smoothstep(75.5, 78.3, t)) * (1 + 0.10 * Math.sin(uu * 0.9)),
-          diamond: clamp(spike, 0, 1.2) * smoothstep(60.0, 62.5, t),
-          tintShift: 0.32 + 0.28 * Math.sin(uu * 0.21),
-        };
-      }
-      const mixR = smoothstep(58.4, 62.8, t);
-      formations.push(mkForm({
-        layerA: SHAPE_INDEX.dust, layerB: SHAPE_INDEX.eclipseRim, mix: mixR, mixSpread: 0.45, breath: 0.014,
-        spread: 0, sizeScale: 0.8, bright: 0.07 * smoothstep(58.4, 60.4, t) * (1 - smoothstep(74.6, 78.2, t)),
-        colA: [1, 0.9, 0.74], colB: [1, 0.86, 0.62], twinkle: 0.4, glintFrac: 0.06, swirl: 0.07 * Math.sin(uu * 0.4),
-      }));
-      trail.tau = 0.96; trail.soft = 0.36;
-      post.bloomStrength = 0.95; post.reflect = 0.66; post.exposure = 0.98; post.fogColor = [0.55, 0.5, 0.42];
-    } else if (t < 104) {
-      // ACT 4 — VOYAGER 1
-      const uu = t - 82;
-      cam.y += 0.10 * smoothstep(0, 8, uu);
-      cam.dist *= 1 + 0.045 * smoothstep(0, 7, uu);
-      cam.x += 0.03 * Math.sin(uu * 0.22);
-      stars.intensity = 1.0 * (1 - 0.25 * smoothstep(100.5, 103.5, t));
-      stars.warp = smoothstep(82.0, 86.0, t) * (0.85 - 0.35 * smoothstep(96, 104, t)) + 0.04 * Math.sin(t * 0.7);
-      stars.warpCenter = [0.5, 0.6];
-      stars.twinkle = 0.6; stars.tint = [0.68, 0.86, 1.0]; stars.tint2 = [1, 0.92, 0.8];
-      stars.parallax = [this.swayX * 0.02, 0];
-      const beamI = smoothstep(82.6, 84.0, t) * (1 - smoothstep(101.4, 103.6, t)) * 0.95;
-      const prog = easeInOutSine(clamp((t - 83.0) / 5.8, 0, 1));
-      const head = lerp(0.02, 0.965, prog);
-      if (beamI > 0.002) {
-        const uvx = this.projectUv(cam, -0.55, 3.0)[0];
-        bodies.beam = { x: uvx, halfWidth: 0.0062, head, tail: 0.02, intensity: beamI * 0.8, tint: [0.62, 0.88, 1.0] };
-        const tan = this.tanHalfFov(cam.fov); const halfH = tan * cam.dist;
-        const wy = cam.y + (head - 0.5) * 2 * halfH;
-        glowsOut.push({ pos: [-0.55, wy, 0], size: 0.55, color: [0.66, 0.9, 1.0], alpha: 0.4 * beamI * smoothstep(82.6, 84.0, t), rays: 1 });
-      }
-      formations.push(mkForm({
-        layerA: SHAPE_INDEX.dust, layerB: SHAPE_INDEX.beamLine, mix: smoothstep(82.6, 86.2, t), mixSpread: 0.4, breath: 0.005,
-        spread: 0, sizeScale: 0.72, bright: 0.16 * smoothstep(82.6, 84.5, t) * (1 - smoothstep(97.5, 100.8, t)),
-        colA: [0.6, 0.86, 1.0], colB: [0.78, 0.9, 1.0], twinkle: 0.5, glintFrac: 0.05, swirl: 0,
-      }));
-      formations.push(mkForm({
-        layerA: SHAPE_INDEX.probe, layerB: SHAPE_INDEX.probe, mix: 0, breath: 0.025, spread: 0.004,
-        sizeScale: 0.86, bright: 0.5 * smoothstep(84.6, 86.6, t) * (1 - smoothstep(99.0, 101.4, t)),
-        colA: [0.78, 0.88, 1.0], colB: [0.9, 0.94, 1.0], twinkle: 0.3, glintFrac: 0.035, swirl: 0.05 * Math.sin(uu * 0.3),
-      }));
-      trail.tau = 0.9; trail.soft = 0.4;
-      post.bloomStrength = 0.92; post.reflect = 0.7; post.fogColor = [0.35, 0.5, 0.72]; post.saturation = 1.04;
-    } else if (t < T.finale) {
-      // ACT 5 — AI × MATHEMATICS
-      const uu = t - 104;
-      const collapse = smoothstep(126.3, 129.15, t);
-      cam.y += 0.05 * smoothstep(0, 5, uu);
-      cam.dist *= 1 - 0.10 * smoothstep(126.2, 129.5, t);
-      stars.intensity = 0.64 * (1 - 0.78 * smoothstep(126.4, 129.5, t));
-      stars.twinkle = 0.7; stars.tint = [0.78, 0.9, 1.0]; stars.tint2 = [1, 0.86, 0.68];
-      stars.parallax = [this.swayX * 0.012, 0];
-      const vMix = smoothstep(104.4, 108.2, t);
-      const zMix = smoothstep(110.4, 114.8, t);
-      let A = SHAPE_INDEX.dust, B = SHAPE_INDEX.vortex, mix = vMix, swirl = (t - 104) * 0.55 * (1 - zMix);
-      if (t >= 110.2) { A = SHAPE_INDEX.vortex; B = SHAPE_INDEX.zeros; mix = zMix; swirl = (t - 104) * 0.55 * (1 - zMix) + 0.04 * Math.sin(uu * 0.5); }
-      const formVisible = t < 131.0;
-      if (formVisible) {
-        const cA = [lerp(0.42, 0.82, zMix), lerp(0.88, 0.95, zMix), lerp(1.0, 1.0, zMix)] as [number, number, number];
-        const cB = [lerp(1.0, 1.0, zMix), lerp(0.74, 0.9, zMix), lerp(0.44, 0.76, zMix)] as [number, number, number];
-        let bright = 0.82 * smoothstep(104.2, 106.0, t);
-        bright *= 1 - 0.86 * smoothstep(129.45, 129.68, t);
-        bright *= 1 + 0.25 * collapse * Math.sin(uu * 9.0);
+      if (focus > 0.001) {
         formations.push(mkForm({
-          layerA: A, layerB: B, mix, mixSpread: 0.42, breath: 0.045 * (1 - zMix) + 0.012, spread: 0.012 + 0.07 * collapse,
-          sizeScale: 1.07 + 0.14 * vMix, bright, colA: cA, colB: cB, twinkle: 0.5, glintFrac: 0.07,
-          swirl: swirl + 0.9 * collapse, collapse: collapse * 0.995, center: SINGULARITY,
+          layerA: SHAPE_INDEX.ring48, layerB: SHAPE_INDEX.text48, mix: focus, mixSpread: 0.39,
+          breath: 0.009, spread: 0.01, sizeScale: 1.17, bright: 1.16 * smoothstep(0, 0.8, focus),
+          colA: [1, 0.41, 0.07], colB: [1, 0.85, 0.45], twinkle: 0.24, glintFrac: 0.05, swirl: (1 - focus) * 0.44,
         }));
       }
-      fluidGain = this.renderer.fluid.enabled ? 1.35 * (1 - smoothstep(126.6, 129.3, t) * 0.85) : 0;
-      trail.tau = lerp(0.78, 0.34, collapse); trail.soft = 0.34;
-      post.bloomStrength = 0.95; post.reflect = 0.62 * (1 - 0.4 * collapse); post.saturation = 1.1;
-      post.exposure = 1.0 * (1 - 0.28 * collapse);
-      post.fogColor = [0.38, 0.5, 0.72];
+      trail.tau = 0.55; trail.soft = 0.29;
+      post.bloomStrength = 0.79; post.reflect = 0.65; post.saturation = 1.09; post.exposure = 0.98;
+    } else if (t < 82) {
+      // ACT 3 — TOTAL SOLAR ECLIPSE. Quiet contacts bookend the two ejections.
+      const totality = smoothstep(58.1, 61.8, t) * (1 - smoothstep(75.1, 78.2, t));
+      stars.intensity = 0.46 * (1 - 0.72 * totality);
+      stars.twinkle = 0.45; stars.tint = [0.43, 0.64, 1.0]; stars.tint2 = [1, 0.81, 0.58];
+      stars.parallax = [this.swayX * 0.012, 0];
+      if (totality > 0.001) {
+        const peak = (at: number, width: number) => Math.exp(-(((t - at) / width) ** 2));
+        const contact = peak(63, 0.84) + peak(73.9, 0.76);
+        const flash = peak(66, 0.49) + peak(71.55, 0.44);
+        bodies.eclipse = {
+          world: [ECLIPSE.cx, ECLIPSE.cy], radius: ECLIPSE.R * (0.73 + 0.27 * totality),
+          corona: totality * (0.91 + 0.45 * flash),
+          diamond: 0.055 + contact * 1.48 + 0.65 * flash,
+          tintShift: 0.11 + 0.45 * contact,
+        };
+      }
+      formations.push(mkForm({
+        layerA: SHAPE_INDEX.eclipseRim, layerB: SHAPE_INDEX.eclipseRim, breath: 0.007,
+        sizeScale: 0.74, bright: 0.10 * smoothstep(61.7, 64.9, t) * (1 - smoothstep(73.9, 75.1, t)),
+        colA: [1, 0.52, 0.16], colB: [1, 0.85, 0.64], twinkle: 0.74, glintFrac: 0.03,
+      }));
+      trail.tau = 0.61; trail.soft = 0.25;
+      post.bloomStrength = 0.76; post.reflect = 0.53; post.exposure = 0.96; post.fogColor = [0.22, 0.33, 0.6];
+    } else if (t < 104) {
+      // ACT 4 — VOYAGER 1. Blue signal, twenty-four hours and a copper dish.
+      const beamI = smoothstep(82.6, 84, t) * (1 - smoothstep(99.5, 102.7, t));
+      const craft = smoothstep(84.6, 87.1, t) * (1 - smoothstep(97.7, 99.2, t));
+      const source = lerp(2.25, 0.54, smootherstep(89.7, 91.6, t));
+      const [beamX, tail] = this.projectUv(cam, VOYAGER_X, source);
+      const [, head] = this.projectUv(cam, VOYAGER_X, lerp(source, 5.1, easeInOutSine(clamp((t - 83) / 5.5, 0, 1))));
+      stars.intensity = 0.51 * (1 - 0.36 * smoothstep(100.5, 103.5, t));
+      stars.warp = smoothstep(82, 86, t) * (1 - smoothstep(98.8, 104, t)) * (0.71 + 0.13 * Math.sin(t * 0.7));
+      stars.warpCenter = this.projectUv(cam, PROBE.x, PROBE.y);
+      stars.twinkle = 0.49; stars.tint = [0.42, 0.71, 1.0]; stars.tint2 = [1, 0.74, 0.44];
+      stars.parallax = [this.swayX * 0.02, 0];
+      if (beamI > 0.002) {
+        bodies.beam = { x: beamX, halfWidth: 0.0062, head, tail, intensity: beamI, tint: [0.41, 0.84, 1.0] };
+        bodies.earth = { world: [VOYAGER_X, source], radius: 0.15, light: [0.67, 0.68, 0.36], intensity: beamI * 0.85 };
+      }
+      formations.push(mkForm({
+        layerA: SHAPE_INDEX.beamLine, layerB: SHAPE_INDEX.beamLine, breath: 0.002,
+        sizeScale: 0.68, bright: 0.35 * smoothstep(91.1, 92.45, t) * (1 - smoothstep(98.5, 100.2, t)),
+        colA: [0.23, 0.65, 1.0], colB: [1, 0.64, 0.29], twinkle: 0.16, glintFrac: 0.01,
+      }));
+      formations.push(mkForm({
+        layerA: SHAPE_INDEX.dust, layerB: SHAPE_INDEX.probe, mix: smoothstep(84.6, 87.1, t),
+        breath: 0.006, spread: 0.004, sizeScale: 0.96, bright: 0.82 * craft,
+        colA: [0.34, 0.68, 1.0], colB: [1, 0.67, 0.32], twinkle: 0.3, glintFrac: 0.025, swirl: 0.14 * Math.sin((t - 82) * 0.41),
+      }));
+      trail.tau = 0.61; trail.soft = 0.32;
+      post.bloomStrength = 0.73; post.reflect = 0.54; post.fogColor = [0.22, 0.42, 0.71]; post.saturation = 1.05;
+    } else if (t < T.finale) {
+      // ACT 5 — AI × MATHEMATICS. The galaxy resolves into a ruled lattice,
+      // held clear for 14 pings, then folds back before the final ignition.
+      const uu = t - 104;
+      const collapse = smoothstep(126.3, 129.15, t);
+      stars.intensity = 0.36 * (1 - 0.93 * smoothstep(126.4, 129.5, t));
+      stars.twinkle = 0.65; stars.tint = [0.48, 0.71, 1.0]; stars.tint2 = [1, 0.69, 0.37];
+      stars.parallax = [this.swayX * 0.012, 0];
+      const vMix = smoothstep(104.4, 108.2, t);
+      const zMix = smoothstep(110.4, 114.8, t) * (1 - smoothstep(119.2, 122.6, t));
+      const resolved = smoothstep(0.65, 1, zMix);
+      const bright = smoothstep(104.2, 106, t) * (1 - smoothstep(128.1, 129.42, t));
+      formations.push(mkForm({
+        layerA: t < 110.2 ? SHAPE_INDEX.dust : SHAPE_INDEX.vortex,
+        layerB: t < 110.2 ? SHAPE_INDEX.vortex : SHAPE_INDEX.zeros, mix: t < 110.2 ? vMix : zMix,
+        mixSpread: 0.36, breath: lerp(0.025, 0.003, zMix), spread: 0.008 + 0.07 * collapse,
+        sizeScale: lerp(1.04, 0.98, zMix), bright: bright * (0.84 - 0.27 * collapse),
+        colA: [0.065, 0.56, 1], colB: [1, 0.64, 0.23], twinkle: 0.28, glintFrac: 0.03,
+        swirl: uu * 0.39 * (1 - zMix) + 0.12 * Math.sin(uu * 1.4) * zMix + 1.2 * collapse,
+        collapse: collapse * 0.995, center: SINGULARITY,
+      }));
+      if (resolved > 0.01) {
+        ZERO_HEIGHTS.forEach((y, i) => {
+          const age = t - 114.8 - 0.19 * i;
+          if (age < 0) return;
+          const pulse = Math.exp(-age * 4.5);
+          glowsOut.push({ pos: [0, y, 0], size: 0.104 + pulse * 0.14, color: [1, 0.57, 0.16],
+            alpha: (0.36 + 0.83 * pulse) * resolved, rays: 0.75 + 0.54 * pulse });
+        });
+      }
+      fluidGain = this.renderer.fluid.enabled ? (0.90 - 0.67 * zMix) * (1 - smoothstep(126.6, 129.3, t)) : 0;
+      trail.tau = lerp(0.60, 0.34, collapse); trail.soft = 0.29;
+      post.bloomStrength = 0.73; post.reflect = 0.52 * (1 - 0.4 * collapse); post.saturation = 1.08;
+      post.exposure = 1 - 0.28 * collapse;
+      post.fogColor = [0.19, 0.37, 0.74];
       // singularity core after collapse
       if (t >= 129.2) {
         const beat = 0.55 + 0.45 * Math.pow(Math.max(0, Math.sin((t - 129.35) * Math.PI * 2 * 1.55)), 2);
@@ -1592,14 +1574,18 @@ export class Director {
       }
     } else {
       // ================= FINALE + FREE MODE =================
-      const fcam = this.endCam();
       const freeU = Math.max(0, t - T.free);
-      const duckWin = smoothstep(149.55, 150.02, t);
-      const freeFade = 1 - smoothstep(T.free - 0.15, T.free + 1.15, t);
-      const duckMain = Math.max(duckWin * (1 - smoothstep(152.92, 153.55, t)), 1 - freeFade);
-      const duckSub = Math.max(duckWin * (1 - smoothstep(153.2, 153.9, t)), 1 - freeFade);
-      const duck = duckSub;
-      stars.intensity = 0.42 + 0.52 * smoothstep(131.2, 134.5, t);
+      if (t < T.detonate) {
+        const inhale = smoothstep(130.03, T.detonate, t);
+        glowsOut.push({ pos: SINGULARITY, color: [1, .83, .53],
+          size: .19 - .11 * inhale, alpha: .68 + inhale, rays: .62 + inhale });
+      }
+      // The dedication gets a full quiet read; no text over the finale.
+      const duckMain = smoothstep(145.1, 146.28, t);
+      const reprise = this.lastUserFire < T.free && !this.press && this.showStartOffset < TOTAL_DURATION
+        ? smoothstep(153.22, 153.87, t) * (1 - smoothstep(154.04, 155.06, t)) : 0;
+      const duckSub = smoothstep(144.5, 145.34, t);
+      stars.intensity = 0.23 + 0.19 * smoothstep(131.2, 135.5, t) + 0.22 * smoothstep(0, 4, freeU);
       stars.twinkle = 0.65 + 0.1 * smoothstep(T.free, T.free + 3, t);
       stars.tint = [1.0, 0.92, 0.82]; stars.tint2 = [0.82, 0.9, 1.0];
       stars.parallax = [this.swayX * 0.014, freeU * 0.004];
@@ -1616,8 +1602,8 @@ export class Director {
         else { this.fusion = null; fuseK = 0; }
         if (fuseK > 0) { mainA = SHAPE_INDEX.text2027; mainB = SHAPE_INDEX.heart; mainMix = fuseK; }
       }
-      const mainBright = smoothstep(131.2, 131.5, t) * (0.92 + 0.08 * Math.sin(t * 1.1)) * (1 - 0.35 * fuseK) * (1 - 0.996 * duckMain);
-      if (t >= 131.2) {
+      const mainBright = smoothstep(131.2, 131.5, t) * (0.92 + 0.08 * Math.sin(t * 1.1)) * (1 - 0.35 * fuseK) * Math.max(1 - duckMain, fuseK, reprise);
+      if (t >= 131.2 && mainBright > 0.001) {
         formations.push(mkForm({
           layerA: mainA, layerB: mainB, mix: mainMix, mixSpread: 0.45,
           breath: 0.008 + 0.05 * (1 - gather) * (fuseK > 0 ? 0 : 1), spread: 0.02 + 0.9 * (1 - gather) * (fuseK > 0 ? 0 : 1) + 0.02 * fuseK,
@@ -1634,7 +1620,7 @@ export class Director {
           formations.push(mkForm({
             layerA: SHAPE_INDEX.dust, layerB: this.nameLayer, mix: ap, mixSpread: 0.34,
             breath: 0.006, spread: 0.02 + 0.55 * (1 - ap), sizeScale: 0.98,
-            bright: 0.58 * smoothstep(137.9, 138.6, t) * (1 - 0.996 * duckSub), colA: [1.0, 0.83, 0.58], colB: [1.0, 0.86, 0.68],
+            bright: 0.58 * smoothstep(137.9, 138.6, t) * (1 - duckSub), colA: [1.0, 0.83, 0.58], colB: [1.0, 0.86, 0.68],
             twinkle: 0.24, glintFrac: 0.04, swirl: 1.1 * (1 - ap),
           }));
         }
@@ -1646,7 +1632,7 @@ export class Director {
           formations.push(mkForm({
             layerA: SHAPE_INDEX.dust, layerB: this.blessingLayer, mix: ap, mixSpread: 0.32,
             breath: 0.005, spread: 0.02 + 0.5 * (1 - ap), sizeScale: 0.86,
-            bright: 0.6 * smoothstep(139.8, 140.4, t) * (1 - 0.996 * duckSub), colA: [1.0, 0.86, 0.66], colB: [1.0, 0.92, 0.82],
+            bright: 0.6 * smoothstep(139.8, 140.4, t) * (1 - duckSub), colA: [1.0, 0.86, 0.66], colB: [1.0, 0.92, 0.82],
             twinkle: 0.22, glintFrac: 0.03, swirl: 1.0 * (1 - ap),
           }));
         }
@@ -1657,30 +1643,36 @@ export class Director {
         if (t >= 137.2) {
           formations.push(mkForm({
             layerA: SHAPE_INDEX.ringBand, layerB: SHAPE_INDEX.ringBand, mix: 0, breath: 0.012,
-            spread: 0.0, sizeScale: 0.8, bright: 0.34 * ap * (0.86 + 0.14 * Math.sin(t * 1.3)) * (1 - 0.996 * duckMain),
+            spread: 0.0, sizeScale: 0.8, bright: 0.158 * ap * (0.86 + 0.14 * Math.sin(t * 1.3)) * (1 - duckMain),
             colA: [1.0, 0.8, 0.5], colB: [1.0, 0.64, 0.68], twinkle: 0.85, glintFrac: 0.08,
-            swirl: 0.12 * Math.sin(t * 0.5),
+            swirl: 0.028 * Math.sin(t * 0.5),
           }));
         }
       }
-      photo = { alpha: smoothstep(138.8, 140.6, t) * (1 - 0.996 * duckSub), glow: 1.0 };
-      skylineVal = smoothstep(136.4, 141.8, t) * (1 - 0.4 * (1 - smoothstep(140.0, 142.0, t)) * 0);
-      trail.tau = 1.02; trail.soft = 0.34;
-      post.bloomStrength = 0.88; post.reflect = 0.86; post.saturation = 1.09;
-      post.fogColor = [0.55, 0.46, 0.36];
-      post.exposure = 0.9;
-      const preDip = smoothstep(151.96, 152.1, t) * (1 - smoothstep(152.16, 152.28, t));
-      post.exposure *= 1 - 0.5 * preDip;
-      post.bloomStrength *= 1 - 0.5 * preDip;
-      post.ripple = 0.72;
-      // rocket head glows etc below
-      void fcam;
+      photo = { alpha: smoothstep(138.8, 140.6, t) * (1 - duckSub), glow: 1.0 };
+      skylineVal = smoothstep(131.25, 135.3, t);
+      f.harbour = {
+        ignition: this.ignition,
+        lights: this.lightEvents.filter(e => t - e.time < 3.8).map(e => ({
+          ...e, age: t - e.time, power: e.power * Math.exp((e.time - t) * 1.28),
+        })).sort((a, b) => b.power - a.power).slice(0, 5),
+        dusk: smoothstep(153, 158, t),
+      };
+      trail.tau = 0.37; trail.soft = 0.076;
+      sparkOpts = { sizeScale: 1.06, stretchScale: 1.24, gain: 1.27 };
+      post.bloomStrength = 0.86; post.reflect = 1.02; post.saturation = 1.08;
+      post.fogColor = [0.22, 0.38, 0.7];
+      post.exposure = 0.97;
+      const preDip = smoothstep(150.9, 151.92, t) * (1 - smoothstep(152.19, 152.32, t));
+      post.exposure *= 1 - 0.32 * preDip;
+      post.ripple = 0.86;
+
     }
 
     // ---- rocket head glows (all acts) ----
     for (const r of this.rockets) {
       if (r.done || r.cu >= 1) continue;
-      glowsOut.push({ pos: [r.cx, r.cy, 0], size: 0.3, color: [1.0, 0.88, 0.68], alpha: 0.3, rays: 0.6 });
+      glowsOut.push({ pos: [r.cx, r.cy, 0], size: 0.24, color: [1.0, 0.78, 0.44], alpha: 0.76, rays: 1.1 });
     }
 
     // post flash accumulation
@@ -1697,7 +1689,7 @@ export class Director {
       post.flashColor = fc;
     }
 
-    post.bloomStrength *= 0.38;
+    post.bloomStrength *= t >= T.finale ? 0.56 : 0.38;
     f.stars = stars;
     f.post = post;
     f.bodies = bodies;
@@ -1712,7 +1704,6 @@ export class Director {
   }
 }
 
-function uu0(t: number) { return t - 35; }
 function dxOrZero(p: PressState | null): number { return p ? 0 : 0; }
 function dyOrZero(p: PressState | null): number { return p ? 0 : 0; }
 function lerpCol(a: [number, number, number], b: [number, number, number], k: number): [number, number, number] {

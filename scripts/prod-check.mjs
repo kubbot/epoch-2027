@@ -1,3 +1,4 @@
+const out = process.env.DEV_ARTIFACT_DIR || '.shots';
 import { chromium } from 'playwright-core';
 const base = process.env.EMBER_BASE || 'http://127.0.0.1:5274';
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required'] });
@@ -30,7 +31,7 @@ await page.waitForTimeout(2500);
 console.log('live:', JSON.stringify(await page.evaluate(() => window.__ember.state())));
 await page.evaluate(() => window.__ember.seek(window.__ember.director.totalDuration - 144 + 141.2 - 10));
 await page.waitForTimeout(500);
-await page.screenshot({ path: '/Users/cubxxw/data/ember-2027/.shots/prod_finale.png' });
+await page.screenshot({ path: out + '/prod_finale.png' });
 // offline test
 await ctx.setOffline(true);
 let offlineOk = false;

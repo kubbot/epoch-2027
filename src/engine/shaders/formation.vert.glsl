@@ -33,14 +33,14 @@ float hash11(float n) {
 void main() {
   int id = gl_InstanceID;
   ivec2 ij = ivec2(id & 255, id >> 8);
-  vec3 pa = texelFetch(u_shapes, ivec3(ij, u_layerA), 0).xyz;
-  vec3 pb = texelFetch(u_shapes, ivec3(ij, u_layerB), 0).xyz;
+  vec4 pa = texelFetch(u_shapes, ivec3(ij, u_layerA), 0);
+  vec4 pb = texelFetch(u_shapes, ivec3(ij, u_layerB), 0);
   float h1 = hash11(float(id) * 1.731 + 0.13);
   float h2 = hash11(float(id) * 2.913 + 7.7);
   float h3 = hash11(float(id) * 5.37 + 3.1);
   float env = 1.0 - abs(2.0 * u_mix - 1.0);
   float m = smoothstep(0.0, 1.0, clamp(u_mix + (h1 - 0.5) * u_mixSpread * env, 0.0, 1.0));
-  vec3 p = mix(pa, pb, m);
+  vec3 p = mix(pa.xyz, pb.xyz, m);
 
   vec3 np = vec3(
     sin(p.y * 1.7 + u_time * 0.6 + h2 * 6.2831),
@@ -75,7 +75,13 @@ void main() {
   gl_Position = vec4(sp / (0.5 * u_viewport) * clip.w, clip.z, clip.w);
   vC = aCorner * 1.7;
   float cm = smoothstep(0.12, 0.88, m);
-  vec3 colr = mix(u_colA, u_colB, cm * 0.6 + h2 * 0.4);
+  // Optional shape ink. Signed weights select a pigment and tame dense strokes.
+  // Zero keeps the usual morph tint (dust, gifts, portraits, finale).
+  float pigment = cm * 0.6 + h2 * 0.4;
+  float inkA = pa.w == 0.0 ? pigment : step(0.0, pa.w);
+  float inkB = pb.w == 0.0 ? pigment : step(0.0, pb.w);
+  float inkGain = mix(pa.w == 0.0 ? 1.0 : abs(pa.w), pb.w == 0.0 ? 1.0 : abs(pb.w), m);
+  vec3 colr = mix(u_colA, u_colB, mix(inkA, inkB, m)) * inkGain;
   colr *= 0.55 + 0.8 * h1;
   float tw = 0.80 + 0.20 * sin(u_time * (1.4 + h1 * 2.6) + h2 * 30.0);
   float sparkle = mix(1.0, 0.45 + 0.9 * pow(0.5 + 0.5 * sin(u_time * (3.0 + h3 * 5.0) + h1 * 60.0), 2.0), u_twinkle);

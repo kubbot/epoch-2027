@@ -70,7 +70,19 @@ vec3 field(vec2 uv) {
   c += (u_tint * 0.55 + u_tint2 * 0.45) * dust * (0.4 + 0.6 * hash21(did + 5.0));
   return c;
 }
+float cloud(vec2 p) {
+  vec2 k = floor(p), a = smoothstep(vec2(0.), vec2(1.), fract(p));
+  return mix(mix(hash21(k), hash21(k+vec2(1,0)), a.x),
+             mix(hash21(k+vec2(0,1)), hash21(k+1.), a.x), a.y);
+}
 void main() {
   vec3 col = field(vUv) * (1.0 + u_warp * 0.18);
-  o = vec4(col * u_intensity, 1.0);
+  // Faint blue airglow along an inclined, slowly travelling dust lane.
+  vec2 p = vUv + u_parallax * .35;
+  vec2 q = vec2(p.x*u_aspect,p.y)*4. + vec2(-.008*u_time,0.);
+  float dust = cloud(q)*.58 + cloud(q*3.2)*.29 + cloud(q*9.3)*.13;
+  float d = (p.y - .72 + .39*(p.x-.5) + (dust-.48)*.29);
+  float lane = exp(-d*d*32.) * dust;
+  vec3 sky = vec3(.011,.024,.06) * (.49 + .7*dust) + vec3(.046,.062,.112)*lane;
+  o = vec4(col*u_intensity + sky*sqrt(max(0., u_intensity)), 1.);
 }

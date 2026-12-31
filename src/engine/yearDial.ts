@@ -10,6 +10,9 @@ export interface DialDrawState {
   ryWorld: number;
   colors: Float32Array;
   pulse: number;
+  cover?: boolean;
+  gather?: number;
+  lightDay?: number;
 }
 
 export class YearDialRenderer {
@@ -28,6 +31,9 @@ export class YearDialRenderer {
     this.prog.f('u_progress', s.progress);
     this.prog.f('u_alpha', s.alpha);
     this.prog.f('u_pulse', s.pulse);
+    this.prog.f('u_cover', s.cover ? 1 : 0);
+    this.prog.f('u_gather', s.gather ?? 0);
+    this.prog.f('u_ruler', s.lightDay ?? -1);
     this.prog.v2('u_center', centerUv[0], centerUv[1]);
     this.prog.f('u_rx', rxUv);
     this.prog.f('u_ry', ryUv);

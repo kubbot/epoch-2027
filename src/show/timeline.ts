@@ -65,13 +65,13 @@ export interface CaptionCue {
 
 export const CAPTIONS: CaptionCue[] = [
   { start: 1.1, end: 8.4, tag: '2026 · 最后一夜', title: '把这一年，\n点成星河', sub: '五十三周 · 七幕 · 一场只属于今夜的烟花', align: 'center' },
-  { start: 10.6, end: 15.1, tag: '04 / 2026 · ARTEMIS II', title: '人类再一次，飞向月球', sub: '四名宇航员 · 绕月十天 · 飞越六十九万公里', align: 'left' },
-  { start: 15.5, end: 18.6, tag: '月背', title: '信号中断 41 分钟', sub: '月球挡住了地球，也挡住了所有回声', align: 'center', small: true },
-  { start: 20.6, end: 24.4, tag: '月背之后', title: '当光重新回来', sub: '四十万公里外，地球只是很小的一片蓝', align: 'left', small: true },
-  { start: 35.7, end: 40.6, tag: '06—07 / 2026 · FIFA WORLD CUP', title: '四十八支队伍，\n同一个夏天', sub: '北美三国 · 四十八队 · 一百零四场，把世界踢成星尘', align: 'left' },
-  { start: 58.7, end: 64.8, tag: '08 / 2026 · TOTAL SOLAR ECLIPSE', title: '太阳被月亮，\n轻轻遮住', sub: '二分十八秒的白昼，一场被允许的夜', align: 'center' },
-  { start: 82.7, end: 90.2, tag: '11 / 2026 · VOYAGER 1 · 1 LIGHT-DAY', title: '一束光，走了一整天', sub: '此刻它距我们二十四光时——你看见它时，已是昨天的光', align: 'left' },
-  { start: 104.7, end: 112.0, tag: '2026 · AI × MATHEMATICS', title: '流体有了形状，\n素数有了声音', sub: '纳维–斯托克斯的漩涡深处，\n黎曼的零点排成一列星', align: 'left' },
+  { start: 10.6, end: 15.1, tag: '04 / 2026 · ARTEMIS II', title: '我们又飞向了月球', sub: '四名宇航员 · 近十天 · 超过 110 万公里', align: 'left' },
+  { start: 15.5, end: 18.6, tag: '月背', title: '失联的约 40 分钟', sub: '地球上的人，在等一声回应', align: 'center', small: true },
+  { start: 20.6, end: 24.4, tag: '月背之后', title: '又听见你了', sub: '四十万公里外，地球只是很小的一片蓝', align: 'left', small: true },
+  { start: 35.7, end: 40.6, tag: '06—07 / 2026 · FIFA WORLD CUP', title: '四十八队，同一个夏天', sub: '北美三国的 104 场球，你为谁熬过夜？', align: 'center' },
+  { start: 58.7, end: 64.8, tag: '08 / 2026 · TOTAL SOLAR ECLIPSE', title: '白昼，暗了下来', sub: '最长两分十八秒，我们一起抬头', align: 'center' },
+  { start: 82.7, end: 90.2, tag: '11 / 2026 · VOYAGER 1', title: '一束光，走了一整天', sub: '旅行者一号 · 今天收到的，是昨天的信号', align: 'center' },
+  { start: 104.7, end: 112.0, tag: '2026 · AI × MATHEMATICS', title: '漩涡里，藏着一条线', sub: '黎曼 ζ 函数的 14 个零点，沿临界线亮起', align: 'center' },
   { start: 129.1, end: 130.95, tag: '奇点', title: '所有光，回到一个点', sub: '', align: 'center', small: true },
 ];
 

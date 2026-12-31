@@ -1,7 +1,8 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 const label = process.argv[2] || 'r1';
-const out = '/Users/cubxxw/data/ember-2027/.shots';
+const out = process.env.DEV_ARTIFACT_DIR || '.shots';
+fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const page = await ctx.newPage();

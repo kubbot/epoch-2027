@@ -207,8 +207,7 @@ async function boot() {
   const loop = (now: number) => {
     const rawDt = Math.max(0, (now - last) / 1000);
     last = now;
-    const dt = Math.min(0.05, rawDt);
-    director.step(dt);
+    director.step(rawDt);
     const frame = director.buildFrame();
     renderer.render(frame);
     ui.update(director);

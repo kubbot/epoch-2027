@@ -1,3 +1,4 @@
+const out = process.env.DEV_ARTIFACT_DIR || '.shots';
 import { chromium } from 'playwright-core';
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -13,14 +14,14 @@ console.log('state', JSON.stringify(await page.evaluate(() => window.__ember.sta
 await page.evaluate(() => window.__ember.start(0));
 await page.waitForTimeout(1800);
 console.log('start0', JSON.stringify(await page.evaluate(() => ({ ph: window.__ember.state().phase, t: window.__ember.state().time, g: window.__ember.state().globalTime, audio: window.__ember.audio.ctx && window.__ember.audio.ctx.state, errs: 0 }))));
-await page.screenshot({ path: '/Users/cubxxw/data/ember-2027/.shots/year_live_intro.png' });
+await page.screenshot({ path: out + '/year_live_intro.png' });
 // 2) near year-end → should seamlessly enter main act 1
 const yd = await page.evaluate(() => { const m = window.__ember.director; return m.yearCues[m.yearCues.length - 1].t; });
 const yearDur = await page.evaluate(() => window.__ember.state().totalDuration - (154 - 10));
 await page.evaluate((t) => window.__ember.start(t), yearDur - 0.7);
 await page.waitForTimeout(2600);
 console.log('after year end', JSON.stringify(await page.evaluate(() => ({ ph: window.__ember.state().phase, t: window.__ember.state().time, g: window.__ember.state().globalTime, playing: window.__ember.state().playing, audio: window.__ember.audio.ctx && window.__ember.audio.ctx.state }))));
-await page.screenshot({ path: '/Users/cubxxw/data/ember-2027/.shots/year_transition_act1.png' });
+await page.screenshot({ path: out + '/year_transition_act1.png' });
 // 3) direct finale
 await page.evaluate((t) => window.__ember.start(t), yearDur + 120);
 await page.waitForTimeout(1600);

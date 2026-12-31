@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core';
-const out = '/Users/cubxxw/data/ember-2027/.shots/final';
+const out = (process.env.DEV_ARTIFACT_DIR || '.shots') + '/final';
 import fs from 'node:fs';
 fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required'] });

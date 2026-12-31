@@ -2,127 +2,180 @@
 precision highp float;
 in vec2 vUv;
 out vec4 o;
-uniform float u_horizon;
-uniform float u_aspect;
-uniform float u_time;
-uniform float u_intensity;
+uniform float u_horizon, u_aspect, u_time, u_intensity, u_height, u_dusk;
+uniform vec3 u_ports[3];  // roof x, roof y, launch energy
+uniform vec4 u_bursts[5]; // x, y, attenuated energy, age
+uniform vec3 u_hues[5];
 
-float h21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+const vec3 honey = vec3(1., .56, .18);
+const vec3 ice = vec3(.24, .61, 1.);
+float sq(float x) { return x*x; }
+float hash(vec2 p) {
+  vec3 a = fract(p.xyx * vec3(.1031,.1030,.0973));
+  a += dot(a, a.yzx + 33.33);
+  return fract((a.x+a.y)*a.z);
 }
-vec3 winColor(vec2 wid, float seed) {
-  vec3 warm = vec3(1.0, 0.7, 0.34);
-  vec3 cool = vec3(0.78, 0.88, 1.0);
-  return mix(warm, cool, step(0.86, h21(wid + seed)));
+float noise(vec2 p) {
+  vec2 i=floor(p), f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+             mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
+float line(float d, float w) { return 1.-smoothstep(w*.4,w*1.45,abs(d)); }
+float bulb(vec2 d, float r) { return exp(-length(d)/r); }
 
-// A stepped harbour tower; nx is normalised screen x, cx centre, w half-width (nx units)
-void tower(float nx, float y, float cx, float w, float h, float seed, inout float mask, inout vec3 lights) {
-  float dx = abs(nx - cx);
-  float t = clamp(y / h, 0.0, 1.0);
-  float bw = w * (1.0 - 0.26 * smoothstep(0.36, 0.42, t) - 0.26 * smoothstep(0.66, 0.72, t) - 0.24 * smoothstep(0.88, 0.92, t));
-  float body = (1.0 - smoothstep(bw - 0.0025, bw + 0.0025, dx)) * step(y, h);
-  // crown flare
-  float crown = (1.0 - smoothstep(0.0, 0.0038, abs(y - h))) * (1.0 - smoothstep(w * 0.34, w * 0.42, dx));
-  // mast + spire
-  float mastW = w * 0.16;
-  float mast = (1.0 - smoothstep(mastW * 0.75, mastW, dx)) * step(h, y) * step(y, h + 0.032);
-  mask = max(mask, max(body, max(crown, mast)));
-  // window grid limited to tower footprint
-  vec2 wuv = vec2((nx - cx) * 150.0, y * 300.0);
-  vec2 wid = floor(wuv);
-  vec2 wf = fract(wuv);
-  float lit = step(0.76, h21(wid + seed * 13.7));
-  float win = step(0.24, wf.x) * step(wf.x, 0.66) * step(0.25, wf.y) * step(wf.y, 0.66) * lit;
-  float tw = 0.72 + 0.28 * sin(u_time * (0.6 + h21(wid + 3.0) * 1.5) + h21(wid + 2.0) * 30.0);
-  lights += winColor(wid, seed) * win * body * tw * 0.56;
-  // vertical facade light strips on the upper tiers
-  float strip = (1.0 - smoothstep(0.0, 0.0016, abs(dx - bw * 0.97))) * smoothstep(0.32, 0.6, t) * step(y, h);
-  lights += vec3(0.72, 0.86, 1.0) * strip * 0.34;
-  // crown lights (small row of warm lights) + red beacon
-  float crownWin = step(0.5, h21(floor(vec2((nx - cx) * 36.0, 0.0)) + seed)) * crown;
-  lights += vec3(1.0, 0.82, 0.56) * crownWin * 0.58;
-  float by = y - (h + 0.032);
-  float beacon = exp(-(dx * dx + by * by) * 22000.0);
-  lights += vec3(1.0, 0.5, 0.32) * beacon * (0.65 + 0.35 * sin(u_time * 2.1 + seed)) * 1.2;
+vec3 city, spill;
+float cover;
+void solid(vec3 c) { city=c; cover=1.; }
+
+// Lit floors are clustered by tenancy. Glass walls face different directions.
+vec3 facade(vec2 p, float unit, float seed, float depth) {
+  vec2 cell = p / vec2(unit, unit*1.35);
+  vec2 id=floor(cell), f=fract(cell);
+  float tenant = hash(floor(id/vec2(4,2))+seed);
+  float bright = hash(id+seed);
+  float on = smoothstep(.56,.75,tenant*.55+bright*.55);
+  vec3 colour = mix(ice, honey, smoothstep(.32,.88,hash(vec2(id.y, seed))));
+  float pane = line(f.x-.5,.33)*line(f.y-.55,.25);
+  return colour * pane * on * (.43+bright*.82) * depth;
 }
 
-// Slow-swaying rooftop searchlight cone (Victoria Harbour light show)
-void roofBeam(float nx, float y, float ox, float oy, float baseAng, float sway, float speed, float phase, float len, inout vec3 lights) {
-  vec2 q = vec2((nx - ox) * u_aspect, y - oy);
-  float ang = atan(q.x, q.y);
-  float a = baseAng + sway * sin(u_time * speed + phase);
-  float d = ang - a;
-  float cone = exp(-d * d * 190.0) * smoothstep(0.0, 0.014, q.y) * (1.0 - smoothstep(len * 0.55, len, length(q)));
-  lights += vec3(0.62, 0.78, 1.0) * cone * 0.3;
+void district(vec2 p, float n, float base, float height, float depth) {
+  float gx=p.x*n, id=floor(gx), f=fract(gx);
+  float s=hash(vec2(id,n));
+  float h=base+height*sq(s)*(.65+.35*smoothstep(.3,1.8,abs(p.x)));
+  if (p.y>h || f<.03 || f>.96) return;
+  vec3 front=mix(vec3(.075,.11,.18),vec3(.011,.024,.05),depth);
+  front += spill*(.09+.12*p.y);
+  if(f<.28) front*=.68;
+  front+=facade(p,.018+.015*depth,s*13.,depth);
+  front+=mix(ice,honey,s)*line(p.y-h,.012)*step(.73,s)*.38;
+  solid(front);
+}
+
+// The sail with diagonal steel bracing, a chamfered glass crown, a hotel
+// with setback lanterns. Distinct silhouettes even with the lights down.
+void landmark(vec2 p, float x, float w, float h, int type) {
+  float dx=p.x-x, u=dx/w, t=p.y/h;
+  if (abs(u)>1.13 || t>1.19) return;
+  float side=1., top=1.;
+  vec3 neon=ice;
+  if(type==0) {
+    top=.88-.115*u;
+    side=1.-.11*t;
+  } else if(type==1) {
+    side=1.-.14*t*t-.43*smoothstep(.84,1.,t);
+    neon=vec3(.48,.73,1.);
+  } else {
+    side=1.-step(.68,t)*.2-step(.8,t)*.18-step(.91,t)*.28;
+    neon=honey;
+  }
+  if (abs(u)<side && t<=top) {
+    float edge=line(abs(dx)-w*side,.013);
+    float face=step(-.21,u);
+    vec3 wall=vec3(.022,.045,.09) * (.63+.58*face);
+    wall += spill * (.12+.3*t) * (.24+.76*step(0.,-u*x));
+    wall += facade(p,.032,x*12.,.75);
+    wall += neon * edge * (.26+.3*t);
+    if (type==0) {
+      float crossBeam=abs(fract((t+.04)*1.91)*2.-1.);
+      wall+=neon*(line((crossBeam-.5)*2.-u,.078)+line((crossBeam-.5)*2.+u,.078))*.54;
+      wall+=honey*line(t-top,.012);
+    } else if (type==1) {
+      float rib = line(fract((u+.06)*3.)-.5,.12);
+      wall+=neon*rib*(.09+smoothstep(.80,.98,t)*.66);
+      wall+=honey*line(t-.857,.011)*.72;
+      wall+=honey*line(t-.974,.019);
+    } else {
+      wall+=neon*line(fract(t*7.)-.04,.062)*.42;
+      wall+=neon*step(.91,t)*.33;
+    }
+    solid(wall);
+  }
+  float spire=type==0 ? -.81*w : 0.;
+  float peak=type==1 ? h : h+.155;
+  if (type!=1 && t>.96 && p.y<peak) city+=ice*line(dx-spire,.006)*.56;
+  city+=vec3(1.,.08,.035)*bulb(vec2(dx-spire,p.y-peak),.016)*(.96+.44*sin(3.*u_time+x*13.));
 }
 
 void main() {
-  float y = vUv.y - u_horizon;
-  if (y < -0.002 || y > 0.28) { o = vec4(0.0); return; }
-  float nx = vUv.x;
-  float mask = 0.0;
-  vec3 lights = vec3(0.0);
-
-  // three depth layers of low-rise / mid-rise blocks
-  for (int L = 0; L < 3; L++) {
-    float scale = L == 0 ? 56.0 : (L == 1 ? 31.0 : 18.0);
-    float seed = L == 0 ? 3.1 : (L == 1 ? 11.7 : 23.9);
-    float baseH = L == 0 ? 0.012 : (L == 1 ? 0.018 : 0.009);
-    float rangeH = L == 0 ? 0.038 : (L == 1 ? 0.064 : 0.03);
-    float gx = nx * scale + float(L) * 5.3;
-    float id = floor(gx);
-    float f = fract(gx);
-    float r = h21(vec2(id * 1.31, seed));
-    float r2 = h21(vec2(id * 2.17 + 5.0, seed + 2.0));
-    float gap = step(0.08, r2);
-    float h = baseH + r * rangeH + step(0.9, r2) * 0.02;
-    float inside = gap * step(0.06, f) * step(f, 0.94);
-    float body = step(y, h) * inside;
-    float m = body * (L == 0 ? 0.8 : 1.0);
-    mask = max(mask, m);
-    if (L < 2) {
-      vec2 wuv = vec2(gx * (L == 0 ? 3.2 : 4.4), y * 240.0);
-      vec2 wid = floor(wuv);
-      vec2 wf = fract(wuv);
-      float lit = step(L == 0 ? 0.84 : 0.78, h21(wid + seed * 7.0 + 0.37));
-      float win = step(0.26, wf.x) * step(wf.x, 0.68) * step(0.3, wf.y) * step(wf.y, 0.7) * lit;
-      float tw = 0.68 + 0.32 * sin(u_time * (0.5 + h21(wid + 9.0) * 1.6) + h21(wid + 2.0) * 30.0);
-      lights += winColor(wid, seed) * win * body * inside * tw * (L == 0 ? 0.3 : 0.55);
+  vec2 p=(vUv-vec2(.5,u_horizon))*vec2(u_aspect,1.)*u_height;
+  if(p.y<0.) { o=vec4(0); return; }
+  float y=p.y;
+  vec2 q=p*vec2(.91,1.45)-vec2(u_time*.069,u_time*.032);
+  float cloud=noise(q)*.56+noise(q*2.39+6.)*.29+noise(q*5.8)*.15;
+  float mist=exp(-.56*max(0.,y-.6));
+  city = mix(vec3(.095,.083,.16),vec3(.036,.106,.18),u_dusk)*mist*(.33+cloud);
+  cover = 0.;
+  spill = vec3(0);
+  for(int i=0;i<5;i++) {
+    vec4 b=u_bursts[i];
+    vec2 d=p-b.xy;
+    d-=b.w*vec2(.15,.10);
+    vec3 light=u_hues[i]*b.z;
+    float radius=.66+b.w*.88;
+    float v=dot(d,d);
+    // Coloured moving smoke + sky fill, and a much wider wash on glass.
+    city+=light*((.012+.32*sq(cloud))*exp(-v/(radius*radius))+.031*exp(-v*.18));
+    spill+=light*exp(-.36*d.x*d.x-.13*abs(d.y));
+  }
+  for(int i=0;i<3;i++) {
+    vec2 d=p-u_ports[i].xy;
+    vec3 flash=honey*u_ports[i].z*exp(-d.x*d.x*2.);
+    city+=flash*exp(-abs(d.y)*.98)*(.04+.18*cloud);
+    spill+=flash*.71;
+  }
+  if(y<3.95) {
+    // Shafts are seen through haze, behind the near towers.
+    for(int i=0;i<2;i++) {
+      float vx=i==0 ? -1.13 : 1.22;
+      float dy=y-(i==0 ? 1.93 : 2.06);
+      if(dy>0.) {
+        float a=sin(.47*u_time+float(i)*2.37)*.57;
+        city+=ice*exp(-sq((p.x-vx-a*dy)/(.023+dy*.12)))*.115*
+          (1.-smoothstep(.16,1.85,dy))*(.39+cloud)*(.95-u_dusk*.74);
+      }
     }
   }
-
-  // asymmetric signature towers, stepped setbacks and a tall central-right landmark
-  tower(nx, y, 0.055, 0.038, 0.096, 9.3, mask, lights);
-  tower(nx, y, 0.125, 0.028, 0.074, 1.9, mask, lights);
-  tower(nx, y, 0.185, 0.050, 0.154, 3.7, mask, lights);
-  tower(nx, y, 0.305, 0.036, 0.108, 4.9, mask, lights);
-  tower(nx, y, 0.43, 0.034, 0.122, 6.4, mask, lights);
-  tower(nx, y, 0.51, 0.026, 0.07, 7.4, mask, lights);
-  tower(nx, y, 0.575, 0.046, 0.078, 2.3, mask, lights);
-  tower(nx, y, 0.69, 0.074, 0.212, 8.1, mask, lights);
-  tower(nx, y, 0.79, 0.03, 0.086, 7.7, mask, lights);
-  tower(nx, y, 0.862, 0.042, 0.134, 5.2, mask, lights);
-
-  // rooftop searchlights sweeping over the harbour
-  roofBeam(nx, y, 0.69, 0.212, 0.34, 0.24, 0.42, 0.0, 0.30, lights);
-  roofBeam(nx, y, 0.69, 0.212, -0.30, 0.22, 0.36, 1.7, 0.28, lights);
-  roofBeam(nx, y, 0.185, 0.154, 0.26, 0.20, 0.31, 3.1, 0.24, lights);
-
-  // warm promenade line and scattered pier lights along the waterline
-  float prome = exp(-abs(y - 0.003) * 165.0) * (0.82 + 0.18 * sin(nx * 95.0 + u_time * 0.3));
-  lights += vec3(1.0, 0.72, 0.42) * prome * 0.58;
-  lights += vec3(1.0, 0.68, 0.38) * exp(-abs(y - 0.0085) * 70.0) * 0.1;
-  vec2 pid = floor(vec2(nx * 64.0, 0.0));
-  float pl = step(0.58, h21(pid + 7.0)) * exp(-abs(y - 0.0065) * 280.0);
-  lights += vec3(1.0, 0.78, 0.5) * pl * 0.72;
-
-  vec3 bodyCol = vec3(0.004, 0.006, 0.011) + vec3(0.020, 0.016, 0.011) * exp(-max(y, 0.0) * 36.0);
-  float hFade = 1.0 - smoothstep(0.0, 0.004, -y);
-  vec3 col = bodyCol * mask + lights * 0.85;
-  float alpha = clamp(mask * hFade, 0.0, 1.0);
-  float k = clamp(u_intensity, 0.0, 1.0);
-  o = vec4(col * k, alpha * k);
+  if (y<2.6) {
+    // Two folded ridges behind the high-rise district.
+    float ridge=.94+.53*abs(sin(.84*p.x))+.22*noise(vec2(p.x*3.,8.))+.05*noise(p*17.);
+    if(y<ridge) {
+      solid(city*.59+vec3(.009,.026,.048));
+      city+=honey*step(.967,hash(floor(p*49.)))*.34*step(y,ridge-.14);
+    }
+    district(p+vec2(.08,0.),9.3,.38,.89,.34);
+    landmark(p,-2.22,.144,1.39,2);
+    landmark(p,-1.13,.171,1.93,0);
+    landmark(p,-.78,.13,1.17,2);
+    landmark(p,.61,.116,1.41,0);
+    landmark(p,1.22,.205,2.06,1);
+    landmark(p,2.14,.137,1.61,2);
+    district(p,5.12,.24,.69,.72);
+    district(p-vec2(.14,0.),3.7,.14,.29,1.);
+    // Promenade observation wheel and its moving cars.
+    vec2 w=p-vec2(-.45,.365);
+    if (abs(w.x)<.28 && abs(w.y)<.36) {
+      float r=length(w), a=atan(w.y,w.x)+u_time*.05;
+      city+=mix(ice,honey,.45)*line(r-.22,.011)*(.35+.85*pow(abs(cos(12.*a)),8.));
+      city+=ice*(line(sin(12.*a)*r,.005)*step(r,.218)*.18+bulb(w,.017));
+      city+=ice*line(abs(w.x)+.4*w.y,.009)*step(w.y,0.)*.42;
+    }
+    for(int i=0;i<3;i++) {
+      vec2 d=p-u_ports[i].xy;
+      if (abs(d.x)<.168 && d.y<0.) {
+        solid(vec3(.018,.033,.068)+spill*.29+facade(p,.032,float(i),.88));
+        city+=honey*line(d.y,.02)*.84;
+      }
+      city+=honey*bulb(d,.032)*(.8+u_ports[i].z*3.);
+    }
+    // Quay lights are discrete so each leaves its own broken path in water.
+    if(y<.095) {
+      solid(vec3(.018,.023,.048)+spill*.17);
+      float f=fract(p.x*9.), k=hash(vec2(floor(p.x*9.),3.));
+      city+=mix(honey,ice,step(.79,k))*(line(y-.063,.018)*(.13+1.54*line(f-.5,.15))
+           + .26*line(y-.014,.009))*(.52+k);
+    }
+  }
+  o=vec4(city,cover)*u_intensity;
 }

@@ -56,8 +56,8 @@ export class PhotoRing {
     }
   }
 
-  update(dt: number) {
-    this.angle += dt * 0.17;
+  update(time: number) {
+    this.angle = (time - 139) * 0.35 + 0.9;
     this.pulse = 0.5 + 0.5 * Math.sin(this.angle * 4.0);
   }
 
@@ -88,7 +88,7 @@ export class PhotoRing {
     for (const it of items) {
       const depthBoost = 0.92 + 0.08 * it.s;
       this.prog.v3('u_center', it.x, it.y, it.z);
-      this.prog.f('u_size', 0.4 * depthBoost);
+      this.prog.f('u_size', 0.30 * depthBoost);
       this.prog.f('u_pulse', this.pulse);
       this.prog.tex('u_photo', 0, it.tex);
       gl.drawArrays(gl.TRIANGLES, 0, 6);

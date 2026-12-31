@@ -1,3 +1,4 @@
+import { PORTS } from '../show/harbour';
 import { ShaderProgram, createTarget, destroyTarget, type RenderTarget } from './gl';
 import { mat4LookAt, mat4Multiply, mat4Perspective, hexToLinear } from './math';
 import { SparkSystem, type SparkForces, defaultForces } from './sparks';
@@ -67,6 +68,11 @@ export interface FrameState {
   photo: { alpha: number; glow: number } | null;
   dial?: DialDrawState | null;
   skyline?: number;
+  harbour?: {
+    ignition: number[];
+    lights: { x: number; y: number; color: number[]; power: number; age: number }[];
+    dusk: number;
+  };
 }
 
 export function defaultPost(): PostState {
@@ -115,6 +121,7 @@ export class Renderer {
   private world: RenderTarget | null = null;
   private trail: [RenderTarget, RenderTarget] | null = null;
   private trailIdx = 0;
+  private trailTime = -Infinity;
   private bloom0: RenderTarget | null = null;
   private bloom1: RenderTarget | null = null;
   private bloomC0: RenderTarget | null = null;
@@ -191,6 +198,7 @@ export class Renderer {
     this.bloomC0 = createTarget(gl, cw, ch, { format: 'rgba16f', linear: true });
     this.bloomC1 = createTarget(gl, cw, ch, { format: 'rgba16f', linear: true });
     this.trailIdx = 0;
+    this.trailTime = -Infinity;
     gl.disable(gl.BLEND);
     for (const t of [this.world, ...this.trail, this.bloom0, this.bloom1, this.bloomC0, this.bloomC1]) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
@@ -213,6 +221,7 @@ export class Renderer {
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.trailIdx = 0;
+    this.trailTime = -Infinity;
   }
 
   /** Advance linked simulations; call once per frame before render. */
@@ -222,7 +231,7 @@ export class Renderer {
       this.sparks.step(dtSim, time, f);
       this.fluid.step(dtSim);
       this.ribbons.update(dtSim);
-      this.photoRing.update(dtSim);
+      this.photoRing.update(time);
     }
     void dtReal;
   }
@@ -245,7 +254,7 @@ export class Renderer {
     return [clip[0] * iw * 0.5 + 0.5, clip[1] * iw * 0.5 + 0.5];
   }
 
-  render(frame: FrameState) {
+  render(frame: FrameState, trailsOnly = false) {
     const gl = this.gl;
     const W = this.W, H = this.H;
     if (!this.world || !this.trail || !this.bloom0 || !this.bloom1 || !this.bloomC0 || !this.bloomC1) return;
@@ -263,23 +272,31 @@ export class Renderer {
     const pxPerUvY = 1 / H;
 
     // ---------- 1. trail accumulation (decay + additive sparks) ----------
-    const trailRead = this.trail[this.trailIdx];
-    const trailWrite = this.trail[1 - this.trailIdx];
-    gl.bindFramebuffer(gl.FRAMEBUFFER, trailWrite.fbo);
-    gl.viewport(0, 0, W, H);
-    gl.disable(gl.BLEND);
-    const decay = Math.exp(-Math.max(frame.realDtSafe, 0) / Math.max(0.08, frame.trail.tau));
-    gl.bindFramebuffer(gl.FRAMEBUFFER, trailWrite.fbo);
-    this.progTrail.use();
-    this.progTrail.tex('u_prev', 0, trailRead.tex);
-    this.progTrail.v2('u_texel', 1 / W, 1 / H);
-    this.progTrail.v2('u_drift', frame.trail.drift[0], frame.trail.drift[1]);
-    this.progTrail.f('u_decay', decay);
-    this.progTrail.f('u_soft', frame.trail.soft);
-    this.fs();
-    // additive sparks into trail
-    this.sparks.render(this.viewProj, W, H, this.projY, frame.time, frame.sparkOpts);
-    this.trailIdx = 1 - this.trailIdx;
+    // A paused or debug-seek frame is a single exposure. Re-presenting it
+    // must not add the same particles into the accumulation buffer again.
+    if (this.trailTime !== frame.time) {
+      const dt = Math.min(frame.realDtSafe, 0.05);
+      this.trailTime = frame.time;
+      const trailRead = this.trail[this.trailIdx];
+      const trailWrite = this.trail[1 - this.trailIdx];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, trailWrite.fbo);
+      gl.viewport(0, 0, W, H);
+      gl.disable(gl.BLEND);
+      const decay = Math.exp(-dt / Math.max(0.08, frame.trail.tau));
+      this.progTrail.use();
+      this.progTrail.tex('u_prev', 0, trailRead.tex);
+      this.progTrail.v2('u_texel', 1 / W, 1 / H);
+      this.progTrail.v2('u_drift', frame.trail.drift[0], frame.trail.drift[1]);
+      this.progTrail.f('u_decay', decay);
+      this.progTrail.f('u_soft', frame.trail.soft);
+      this.fs();
+      // additive sparks into trail
+      this.sparks.render(this.viewProj, W, H, this.projY, frame.time, {
+        ...frame.sparkOpts, gain: frame.sparkOpts.gain * Math.max(0.5, Math.min(2, dt * 60)),
+      });
+      this.trailIdx = 1 - this.trailIdx;
+    }
+    if (trailsOnly) return;
     const trailNow = this.trail[this.trailIdx];
 
     // ---------- 2. world pass ----------
@@ -321,13 +338,24 @@ export class Renderer {
       this.progSkyline.f('u_aspect', aspect);
       this.progSkyline.f('u_time', frame.time);
       this.progSkyline.f('u_intensity', frame.skyline);
+      this.progSkyline.f('u_height', 2 * halfH);
+      this.progSkyline.f('u_dusk', frame.harbour?.dusk ?? 0);
+      PORTS.forEach(([x, y], i) => {
+        const age = frame.time - (frame.harbour?.ignition[i] ?? -100);
+        this.progSkyline.v3(`u_ports[${i}]`, x, y, Math.exp(-age * 3.5));
+      });
+      for (let i = 0; i < 5; i++) {
+        const l = frame.harbour?.lights[i];
+        this.progSkyline.v4(`u_bursts[${i}]`, l?.x ?? 0, l?.y ?? 0, l?.power ?? 0, l?.age ?? 0);
+        if (l) this.progSkyline.v3(`u_hues[${i}]`, l.color[0], l.color[1], l.color[2]);
+      }
       this.fs();
       gl.blendFunc(gl.ONE, gl.ONE);
     }
 
     // bodies (premultiplied alpha blend)
     const b = frame.bodies;
-    if (b.moon || b.earth || b.eclipse) {
+    if (b.moon || b.earth) {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       if (b.moon) {
         const m = b.moon;
@@ -354,20 +382,6 @@ export class Renderer {
         this.progEarth.f('u_time', frame.time);
         this.progEarth.v3('u_light', e.light[0], e.light[1], e.light[2]);
         this.progEarth.f('u_intensity', e.intensity);
-        this.fs();
-      }
-      if (b.eclipse) {
-        const e = b.eclipse;
-        const uv = this.project(e.world[0], e.world[1]);
-        this.progEclipse.use();
-        this.progEclipse.v2('u_center', uv[0], uv[1]);
-        this.progEclipse.f('u_radius', radiusUv(e.radius));
-        this.progEclipse.f('u_aspect', aspect);
-        this.progEclipse.f('u_px', pxPerUvY);
-        this.progEclipse.f('u_time', frame.time);
-        this.progEclipse.f('u_corona', e.corona);
-        this.progEclipse.f('u_diamond', e.diamond);
-        this.progEclipse.f('u_tintShift', e.tintShift);
         this.fs();
       }
     }
@@ -429,6 +443,23 @@ export class Renderer {
       this.photoRing.render(this.viewProj, frame.time, frame.photo.alpha, frame.photo.glow);
     }
 
+    // The occulting disc sits in front of every spark, trail and emissive layer.
+    if (b.eclipse) {
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      const e = b.eclipse;
+      const uv = this.project(e.world[0], e.world[1]);
+      this.progEclipse.use();
+      this.progEclipse.v2('u_center', uv[0], uv[1]);
+      this.progEclipse.f('u_radius', radiusUv(e.radius));
+      this.progEclipse.f('u_aspect', aspect);
+      this.progEclipse.f('u_px', pxPerUvY);
+      this.progEclipse.f('u_time', frame.time);
+      this.progEclipse.f('u_corona', e.corona);
+      this.progEclipse.f('u_diamond', e.diamond);
+      this.progEclipse.f('u_tintShift', e.tintShift);
+      this.fs();
+    }
+
     // ---------- 3. bloom ----------
     gl.disable(gl.BLEND);
     const b0 = this.bloom0, b1 = this.bloom1, c0 = this.bloomC0, c1 = this.bloomC1;
@@ -483,6 +514,7 @@ export class Renderer {
     this.progComp.f('u_exposure', p.exposure);
     this.progComp.f('u_bloomStrength', p.bloomStrength);
     this.progComp.f('u_reflect', p.reflect);
+    this.progComp.f('u_harbour', frame.skyline ?? 0);
     this.progComp.f('u_ripple', p.ripple);
     this.progComp.f('u_grain', p.grain);
     this.progComp.f('u_vignette', p.vignette);

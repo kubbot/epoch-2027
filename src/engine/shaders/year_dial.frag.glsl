@@ -11,74 +11,135 @@ uniform vec2 u_center;
 uniform float u_rx;
 uniform float u_ry;
 uniform vec3 u_cols[53];
+uniform float u_cover;
+uniform float u_gather;
+uniform float u_ruler;
 
-const float N = 53.0;
 const float TAU = 6.28318530718;
-const float HALF_PI = 1.57079632679;
+const float STEP = TAU / 56.0;
+const vec3 GOLD = vec3(1., .51, .16);
+const vec3 ICE = vec3(.21, .68, 1.);
+const vec3 MILK = vec3(1., .86, .63);
+float sq(float x) { return x*x; }
+float gauss(float x, float w) { return exp(-sq(x / w)); }
+float hash(float x) {
+  x = fract(x * .1031);
+  x *= x + 33.33;
+  return fract(x * (x + x));
+}
 
-float angFromTop(vec2 q) {
-  float phi = atan(q.y, q.x);
-  return mod(phi + HALF_PI, TAU) / TAU;
+// One sample per angular cell. Four clusters of thirteen plus midnight at
+// twelve o'clock. Keep the angular origin and order in sync with weekAngle.
+float turn(vec2 q) { return mod(atan(q.x, q.y + .000001), TAU) / STEP; }
+float week(float slot) {
+  return slot < .5 ? 52. : slot - floor(slot / 14.) - 1.;
+}
+float star(vec2 p, float w) {
+  vec2 a = abs(p) / w;
+  return exp(-dot(a,a)) + .44 * exp(-min(a.x,a.y) * 4. - max(a.x,a.y) * .21);
+}
+
+// The cover shows an entire golden shell slowly blooming and falling.
+// Map the displaced particles back to their launch directions, then vary
+// drag, depth, heat and break-up along each of the 53 luminous branches.
+vec3 crown(vec2 q, float t, float seed, float aa) {
+  float r0 = length(q);
+  q.y += (.14 + .045 * sin(t + seed)) * r0 * r0;
+  q.x -= .055 * r0 * r0;
+  float r = length(q);
+  float f = turn(q) + seed + .72 * sin(r * 3. + seed) + .24 * sin(3.7 * r - t);
+  float s = mod(floor(f + .5), 56.);
+  if (s > .5 && mod(s, 14.) < .5) return vec3(0.);
+  float id = week(s) + seed * 57.;
+  float jitter = hash(id + 2.);
+  float shape = hash(id + 48.);
+  float head = (.44 + .41 * jitter + .061 * sin(t + shape * 4.)) * (1. - .15 * seed);
+  float d = r * STEP * (fract(f + .5) - .5) + .002 * sin(25. * r + shape * 6.);
+  float fade = smoothstep(.12, .38, r) * smoothstep(-.015, .025, head - r);
+  float dots = hash(floor(r * 63. - t * 2.) + id * 71.);
+  float ray = gauss(d, .0024 + .36 * aa) * (.21 + .84 * dots * dots);
+  float sparks = gauss(d + (dots - .5) * .054, aa * .75 + .002) * step(.63, dots);
+  float hot = star(vec2(head - r, d), .006 + .004 * shape);
+  vec3 tone = mix(GOLD, MILK, shape * .67);
+  if (seed > .5 && shape > .66) tone = ICE;
+  return tone * ((ray + sparks * 1.3 + gauss(d, .014) * .056) * fade + hot * (1. + shape) * 1.5);
+}
+
+// Exactly 24 divisions on the path. The last glint hands off to the
+// particle emitter at the right endpoint at tWeek + 1 s.
+vec3 lightDay(vec2 q, float aa) {
+  float x = q.x / .68;
+  float h = abs(q.y);
+  float u = clamp(u_ruler, 0., 1.);
+  float tick = round(x * 12.);
+  float major = 1. - step(.5, mod(abs(tick), 6.));
+  float B = 1. - smoothstep(.017 + .026 * major, .023 + .026 * major, h);
+  float ticks = gauss(x - tick / 12., aa + .002) * B;
+  float lit = 1. - smoothstep(u * 2. - 1., u * 2. - .99, x);
+  float line = gauss(h, .0018 + aa * .65) * (.28 + lit * .9);
+  vec2 light = q - vec2((u * 2. - 1.) * .68, 0.);
+  return ICE * (ticks * (.32 + major) + line) * step(abs(x), 1.01)
+    + MILK * (3.5 * star(light, .018) + .34 * exp(-length(light) * 18.));
 }
 
 void main() {
-  vec2 d = vUv - u_center;
-  vec2 q = vec2(d.x * u_aspect / u_rx, d.y / u_ry);
+  vec2 q = (vUv - u_center) * vec2(u_aspect / u_rx, 1. / u_ry);
   float r = length(q);
-  if (r > 1.3) { o = vec4(0.0); return; }
-  float a = angFromTop(q);
-  float p = clamp(u_progress, 0.0, N);
-  float fillA = p / N;
-  float aa = fwidth(r) * 1.1 + 1e-5;
-  float ring = exp(-pow((r - 1.0) / (aa * 1.7), 2.0));
-  float litArc = smoothstep(fillA + 0.005, fillA - 0.005, a);
-  float halo = exp(-abs(r - 1.0) * 20.0);
-  vec3 gold = vec3(1.0, 0.84, 0.62);
-  vec3 dimGold = vec3(0.42, 0.35, 0.27);
-  vec3 ringCol = mix(dimGold, gold, litArc);
-  float ringI = ring * (0.1 + 0.6 * litArc) + halo * (0.05 + 0.24 * litArc);
-
-  float dash = step(0.42, fract(a * 53.0 + 0.08));
-  float inner = exp(-pow((r - 0.865) / (aa * 1.3), 2.0)) * 0.11 * dash;
-  float inner2 = exp(-pow((r - 0.74) / (aa * 1.1), 2.0)) * 0.05;
-  // quarter-year dividers: 4 brighter radial ticks split the ring into 13-week arcs
-  float dq = abs(fract(a * 4.0 + 0.5) - 0.5) * 0.25;
-  float qseg = exp(-pow(dq / 0.0042, 2.0)) * smoothstep(0.8, 0.86, r) * (1.0 - smoothstep(1.06, 1.1, r));
-  float quarter = qseg * (0.42 + 0.3 * smoothstep(fillA + 0.005, fillA - 0.005, a));
-
-  float activeIdx = min(floor(p), N - 1.0);
-  float hasActive = step(p, N - 0.5);
-  float pf = a * N;
-  float base = floor(pf);
-  vec3 nodeCol = vec3(0.0);
-  float pulse = 0.72 + 0.28 * sin(u_time * 7.0);
-  for (int j = -1; j <= 1; j++) {
-    float idx = base + float(j);
-    float iw = mod(idx, N);
-    float an = iw / N;
-    float phi = an * TAU - HALF_PI;
-    vec2 qn = vec2(cos(phi), sin(phi));
-    float dist = length(q - qn);
-    int ii = int(iw + 0.5);
-    int ci = ((ii % 53) + 53) % 53;
-    vec3 col = u_cols[ci];
-    float isLit = step(iw - 0.25, activeIdx) ;
-    float isActive = step(abs(iw - activeIdx), 0.25) * hasActive;
-    float rad = mix(0.042, 0.066, isActive);
-    float core = exp(-pow(dist / rad, 2.0) * 1.7);
-    float glow = exp(-dist * 15.0) * 0.42;
-    float bright = mix(0.32, 1.0, max(isLit, isActive)) * mix(1.0, pulse, isActive);
-    nodeCol += col * (core * 1.45 + glow) * bright;
+  float aa = max(fwidth(r), .002);
+  if (r > 1.48) { o = vec4(0.); return; }
+  float f = turn(q);
+  float slot = mod(floor(f + .5), 56.);
+  float idx = week(slot);
+  float sector = mod(slot, 14.);
+  float gap = step(.5, slot) * (1. - step(.5, sector));
+  float arc = fract(f / 14.);
+  float arch = smoothstep(.016, .044, min(arc, 1. - arc));
+  float p = clamp(u_progress, 0., 53.);
+  float lit = step(idx, p) * step(.001, p);
+  float focus = (1. - step(.5, abs(idx - floor(p)))) * (1. - step(53., p));
+  float warm = u_cover > .5 ? 1. : lit;
+  float pulse = .5 + .5 * cos(u_time * 5.);
+  float dist = (fract(f + .5) - .5) * STEP;
+  float bend = smoothstep(.1, .94, 1. - r);
+  vec2 dn = vec2(dist, r - 1.);
+  float midnight = 1. - step(.5, slot);
+  vec3 hue = mix(GOLD, u_cols[int(idx)], .48);
+  vec3 node = mix(ICE, hue, warm);
+  float size = .013 + .004 * warm + .006 * midnight + .009 * focus;
+  float pearl = 1. - smoothstep(size - aa, size + aa, length(dn));
+  float glow = exp(-length(dn) * 37.);
+  float tick = gauss(dist, .0022 + .48 * aa) * smoothstep(1.023, 1.032, r)
+    * (1. - smoothstep(1.055 + .047 * gap, 1.066 + .047 * gap, r));
+  vec3 beads = node * ((.44 + .97 * warm) * pearl + (.079 + .22 * warm) * glow) * (1. - gap)
+    + node * tick * (.22 + gap * .55 + .2 * warm)
+    + MILK * star(dn, .013) * (focus * (1.3 + pulse) + midnight * .64);
+  float line = gauss(r - .949, aa * .56 + .0015);
+  vec3 arcs = arch * line * mix(ICE * .15, GOLD * .53, warm);
+  // A narrow envelope, rather than a sweep hand through the main image.
+  float peak = exp(-abs(1. - r) * 8.);
+  vec3 atmosphere = mix(ICE, GOLD, warm) * peak * (.013 + .025 * warm);
+  vec3 col = (beads + arcs + atmosphere) * u_pulse;
+  if (u_cover > .5) {
+    col += crown(q, u_time * .86, 0., aa) + .75 * crown(q, u_time, .53, aa);
+    col += GOLD * exp(-r * 4.) * .36 + MILK * star(q, .021) * 1.5;
+  } else if (u_gather > .0) {
+    // Bend each memory inwards with a common spiral and a stagger per
+    // quadrant. The last few pixels are a single light, never 53 glints.
+    float s = f - 4.1 * bend;
+    float gSlot = mod(floor(s + .5), 56.);
+    float i = week(gSlot);
+    float progress = clamp(u_gather * 1.38 - .36 * hash(i + 1.), 0., 1.);
+    float tip = 1. - progress * progress * (.5 + .5 * progress);
+    float a = (fract(s + .5) - .5) * STEP * r;
+    float fil = gauss(a, .0016 + .45 * aa) * exp(-max(0., r - tip) * 5.4)
+      * smoothstep(tip - .01, tip + .01, r);
+    float spark = gauss(a, .006) * gauss(r - tip, .029);
+    float enabled = (gSlot < .5 || mod(gSlot,14.) > .5) ? 1. : 0.;
+    col += enabled * mix(ICE, GOLD, progress) * (fil * .94 + spark * 1.5)
+      * smoothstep(.07, .33, r) * (1. - smoothstep(.94, 1., r)) * (1. - smoothstep(.94, 1., progress));
+    col += MILK * star(q, .018) * smoothstep(.68, .96, u_gather) * 2.;
+  } else if (u_ruler >= .0 && r < .87) {
+    col += lightDay(q, aa);
   }
-
-  float activeA = (activeIdx + 0.5) / N;
-  vec2 qa = vec2(cos(activeA * TAU - HALF_PI), sin(activeA * TAU - HALF_PI));
-  float tl = clamp(dot(q, qa), 0.0, 1.0);
-  float hd = length(q - qa * tl);
-  float hand = exp(-hd * hd * 1100.0) * 0.2 * smoothstep(0.0, 0.1, tl) * hasActive;
-  float coreGlow = exp(-r * r * 10.0) * 0.05;
-
-  vec3 col = ringCol * ringI + gold * (inner + inner2 + quarter) + nodeCol + gold * (hand + coreGlow);
-  float edgeFade = 1.0 - smoothstep(1.08, 1.28, r);
-  o = vec4(col * u_alpha * edgeFade * u_pulse, 1.0);
+  o = vec4(col * u_alpha * (1. - smoothstep(1.21, 1.48, r)), 1.);
 }

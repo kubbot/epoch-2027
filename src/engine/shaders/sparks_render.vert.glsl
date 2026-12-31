@@ -35,7 +35,7 @@ void main() {
   vec4 a3 = texelFetch(u_A3, ij, 0);
   float age = A.w;
   float t = clamp(age / life, 0.0, 1.0);
-  float temp = 1.0 - t;
+  float temp = 1.0 - t * a1.y;
   vec3 pos = A.xyz;
   vec3 vel = B.xyz;
 
@@ -46,9 +46,9 @@ void main() {
     return;
   }
   float pxPerUnit = u_viewport.y * 0.5 * u_projY / clip.w;
-  float sizeWorld = a1.z * u_sizeScale * (0.9 + 0.6 * smoothstep(0.0, 0.035, t)) * (1.0 - 0.58 * smoothstep(0.28, 1.0, t));
+  float sizeWorld = a1.z * u_sizeScale * (0.61 + 0.40 * smoothstep(0.0, 0.044, t)) * (1.0 - 0.58 * smoothstep(0.28, 1.0, t));
   float basePx = clamp(sizeWorld * pxPerUnit, 1.15, 42.0);
-  float stretchWorld = a3.w * u_stretchScale;
+  float stretchWorld = min(age, a3.w * u_stretchScale * 0.61);
   vec2 sp = clip.xy / clip.w * 0.5 * u_viewport;
   vec2 dirN = vec2(0.0, 1.0);
   float stretchPx = 0.0;
@@ -68,9 +68,9 @@ void main() {
   vec2 perp = vec2(-dirN.y, dirN.x);
   float widthPx = basePx * 2.1;
   vec2 offs = dirN * (aCorner.x * (widthPx * 0.5 + stretchPx * 0.5)) + perp * (aCorner.y * widthPx * 0.5);
-  sp += offs;
+  sp += offs - dirN * stretchPx * 0.5;
   gl_Position = vec4(sp / (0.5 * u_viewport) * clip.w, clip.z, clip.w);
-  vC = aCorner;
+  vC = vec2(aCorner.x + (aCorner.x - 1.) * stretchPx / widthPx, aCorner.y);
   vTint = a2.rgb;
   vTemp = temp;
   vT = t;

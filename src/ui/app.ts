@@ -2,6 +2,7 @@ import { CAPTIONS, T, ACTS, CHAPTERS, TOTAL_DURATION, legacyToGlobal, type Capti
 import {
   YEAR_WEEKS, YEAR_CATS, YEAR_DUR, YEAR_INTRO, YEAR_OUTRO_START, YEAR_WEEK_START, yearWeekAt, YEAR_MONTH_LABELS, YEAR_WEEKS_COUNT,
 } from '../show/year2026';
+import { weekPortraits } from '../show/weekPortraits';
 import type { Director } from '../show/director';
 import type { AIResult } from '../ai/director';
 import { loadLLMConfig, saveLLMConfig } from '../ai/director';
@@ -51,7 +52,11 @@ export class UI {
   private entryGift: GiftData | null = null;
   private entryIsGift = false;
   private yearui!: HTMLElement; private yearHead!: HTMLElement; private yearOutro!: HTMLElement; private yearCard!: HTMLElement;
-  private ycWeek!: HTMLElement; private ycDate!: HTMLElement; private ycCat!: HTMLElement; private ycMonth!: HTMLElement;
+  private ycWeek!: HTMLElement; private ycDate!: HTMLElement; private ycCat!: HTMLElement; private ycShort!: HTMLElement;
+  private orbit!: HTMLElement; private lightDay!: HTMLElement; private score!: HTMLElement;
+  private readWeek!: HTMLButtonElement;
+  private yearDirector: Director | null = null;
+  private heldPointer: number | null = null;
   private ycHeadline!: HTMLElement; private ycAlso!: HTMLElement;
   private yearSheet!: HTMLElement; private curYearWeek = -1; private yearListBuilt = false;
 
@@ -70,7 +75,6 @@ export class UI {
       </header>
       <div class="entry-body">
         <div class="entry-overline" id="entry-overline">2026 → 2027 · 跨年烟花剧场</div>
-        <div class="entry-rule"></div>
         <h1 class="entry-title" id="entry-title"></h1>
         <p class="entry-sub" id="entry-sub"></p>
         <div class="entry-quote" id="entry-quote" hidden></div>
@@ -82,7 +86,6 @@ export class UI {
       </div>
       <footer class="entry-foot">
         <button class="foot-link" id="btn-customize">为重要的人，定制一场专属烟花</button>
-        <div class="foot-meta">53 周 · 七幕 · 双人同屏</div>
       </footer>
     </div>
 
@@ -187,22 +190,36 @@ export class UI {
     </div>
 
     <div id="yearui" class="yearui" hidden>
+      <div class="year-orbit" id="year-orbit" aria-hidden="true">
+        <span>Q1</span><span>Q2</span><span>Q3</span><span>Q4</span>
+        <div class="yc-score" id="yc-score" hidden></div>
+        <div id="light-day" hidden>
+          <div class="ld-unit">一光日</div>
+          <div class="ld-scale"><span>0 h</span><span>12 h</span><span>24 h</span></div>
+        </div>
+      </div>
       <div class="year-head" id="year-head">
-        <div class="year-overline">2026 · 一周一周</div>
-        <div class="year-rule"></div>
-        <div class="year-title">五十三周，<br>人类共同走过的一年</div>
-        <div class="year-sub">一周一件，把 2026 的刻度逐一点亮</div>
+        <div class="year-count">53<span>周</span></div>
+        <div class="year-title">2026 · 一周一周</div>
+        <div class="year-sub">一朵烟花，记住一周</div>
       </div>
       <div class="year-card" id="year-card" hidden>
-        <div class="yc-month" id="yc-month">01</div>
-        <div class="yc-top"><span class="yc-week" id="yc-week">W01</span><span class="yc-date" id="yc-date">01.01 — 01.04</span><span class="yc-cat" id="yc-cat">科学</span></div>
+        <div class="yc-top">
+          <span class="yc-week" id="yc-week">W01</span><span class="yc-total">/ 53</span>
+          <span class="yc-date" id="yc-date">01.01 — 01.04</span><span class="yc-cat" id="yc-cat">科学</span>
+        </div>
+        <div class="yc-short" id="yc-short"></div>
         <div class="yc-headline" id="yc-headline"></div>
         <div class="yc-also" id="yc-also"></div>
+        <button class="yc-read" id="yc-read" aria-pressed="false">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="7"/><path d="M6.2 5v6M9.8 5v6" stroke-width="1.4"/></svg>
+          <span>按住细读这一周</span><span>松开继续</span>
+        </button>
       </div>
       <div class="year-outro" id="year-outro" hidden>
-        <div class="yo-overline">2026 · 53 / 53 周已点亮</div>
-        <div class="yo-title">这就是我们共同走过的 2026</div>
-        <div class="yo-sub">现在，把它点成星河</div>
+        <div class="yo-overline">53 / 53 <span>周已点亮</span></div>
+        <div class="yo-title">走完这一年，辛苦了</div>
+        <div class="yo-sub">下一束光，送给 2027 的你</div>
       </div>
     </div>
 
@@ -214,7 +231,7 @@ export class UI {
           <div><div class="sheet-overline">2026 · WEEK BY WEEK</div><h2>五十三周，人类共同走过的一年</h2></div>
           <button class="icon-btn" data-year-close aria-label="关闭">✕</button>
         </header>
-        <div class="sheet-body"><div class="sheet-note">每周一条：按 ISO 周历整理 2026 年最受关注的科学、太空、AI、体育、文化与世界新闻；同周的其他大事列在下方。</div><div class="ylist" id="year-list"></div></div>
+        <div class="sheet-body"><div class="sheet-note">按 ISO 周历回看 2026。每周一件大事，也留住同一周里发生的其他事。</div><div class="ylist" id="year-list"></div></div>
       </section>
     </div>
 
@@ -226,7 +243,10 @@ export class UI {
     this.freeui = $('freeui'); this.sheet = $('sheet'); this.aiSheet = $('ai-sheet');
     this.toastEl = $('toast'); this.chargeEl = $('charge'); this.chargeArc = $('charge-arc') as unknown as SVGCircleElement;
     this.yearui = $('yearui'); this.yearHead = $('year-head'); this.yearOutro = $('year-outro'); this.yearCard = $('year-card');
-    this.ycWeek = $('yc-week'); this.ycDate = $('yc-date'); this.ycCat = $('yc-cat'); this.ycMonth = $('yc-month');
+    this.ycWeek = $('yc-week'); this.ycDate = $('yc-date'); this.ycCat = $('yc-cat'); this.ycShort = $('yc-short');
+    this.orbit = $('year-orbit'); this.lightDay = $('light-day'); this.score = $('yc-score');
+    this.readWeek = $<HTMLButtonElement>('yc-read');
+    this.bindWeekReader();
     this.ycHeadline = $('yc-headline'); this.ycAlso = $('yc-also');
     this.yearSheet = $('year-sheet');
     this.yearSheet.querySelectorAll('[data-year-close]').forEach((el) => el.addEventListener('click', () => this.closeYearSheet()));
@@ -335,9 +355,10 @@ export class UI {
     const title = $('entry-title'); const over = $('entry-overline'); const sub = $('entry-sub');
     const quote = $('entry-quote'); const from = $('entry-from'); const fin = $('btn-finale'); const cust = $('btn-customize');
     const hasGift = !!(gift && (gift.name || gift.blessing || (gift.photos && gift.photos.length)));
+    this.entry.classList.toggle('gift', hasGift && isGift);
     title.replaceChildren();
     if (hasGift && isGift) {
-      over.textContent = 'A FIREWORK FOR YOU · 2026 → 2027';
+      over.textContent = '2026 → 2027 · 给你的烟花';
       if (gift!.name) {
         const to = document.createElement('div'); to.className = 'entry-to';
         to.appendChild(document.createTextNode('致 '));
@@ -365,10 +386,8 @@ export class UI {
       cust.textContent = '为 TA 重新定制这场烟花';
     } else {
       over.textContent = '2026 → 2027 · 跨年烟花剧场';
-      title.appendChild(document.createTextNode('把这一年，'));
-      title.appendChild(document.createElement('br'));
-      title.appendChild(document.createTextNode('点成星河'));
-      sub.textContent = '七幕史诗 · 53 周 · 约 3 分 40 秒';
+      title.textContent = '把这一年，点成星河';
+      sub.textContent = '53 周，53 朵烟花 · 约 3 分 40 秒';
       quote.hidden = true; from.hidden = true;
       fin.replaceChildren(document.createTextNode('直达 2027 终章 '));
       const s = document.createElement('span'); s.textContent = '→'; fin.appendChild(s);
@@ -381,7 +400,7 @@ export class UI {
     this.entry.hidden = false;
     this.entry.classList.remove('leaving');
     // restart entry animations
-    const animated = this.entry.querySelectorAll('.entry-overline,.entry-rule,.entry-title,.entry-sub,.entry-quote,.entry-cta,.entry-foot');
+    const animated = this.entry.querySelectorAll('.entry-overline,.entry-title,.entry-sub,.entry-quote,.entry-cta,.entry-foot');
     animated.forEach((el) => {
       const h = el as HTMLElement;
       const prev = h.style.animation;
@@ -396,7 +415,7 @@ export class UI {
     this.capKey = ''; this.capEl = null; this.captionsEl.replaceChildren();
     this.chargeEl.hidden = true;
     this.yearui.hidden = true; this.yearCard.hidden = true; this.curYearWeek = -1;
-    this.yearHead.classList.remove('visible'); this.yearOutro.classList.remove('visible');
+    this.yearHead.hidden = this.yearOutro.hidden = true;
   }
 
   hideEntryImmediate() {
@@ -444,23 +463,28 @@ export class UI {
       this.ticks[i]?.classList.toggle('done', g >= CHAPTERS[i].start);
     }
     if (d.phase === 'year') {
-      if (this.yearui.hidden) { this.yearui.hidden = false; this.yearOutro.hidden = false; }
-      this.yearHead.classList.toggle('visible', t < YEAR_INTRO - 0.35);
-      this.yearOutro.classList.toggle('visible', t >= YEAR_OUTRO_START - 0.05 && t < YEAR_DUR - 0.25);
+      if (this.yearui.hidden) this.yearui.hidden = false;
+      this.yearDirector = d;
+      this.yearHead.hidden = t >= YEAR_INTRO;
+      if (!this.yearHead.hidden) this.yearHead.style.opacity = String(Math.min(1, t / .45, (YEAR_INTRO - t) / .26));
+      this.yearOutro.hidden = t < YEAR_OUTRO_START;
+      if (!this.yearOutro.hidden) this.yearOutro.style.opacity = String(Math.min(1, (t - YEAR_OUTRO_START) / .34, (YEAR_DUR - t) / .56));
+      this.orbit.style.opacity = String(Math.max(0, Math.min(1, t / .48, (YEAR_OUTRO_START + 2.1 - t) / .42)));
       this.updateYearCard(t);
       if (this.freeShown) { this.freeShown = false; this.freeui.classList.remove('visible'); this.freeui.hidden = true; }
       this.updateCaption(undefined, t);
       return;
     }
     if (!this.yearui.hidden) {
+      this.yearDirector = null;
       this.yearui.hidden = true; this.yearCard.hidden = true;
-      this.yearHead.classList.remove('visible'); this.yearOutro.classList.remove('visible');
+      this.yearHead.hidden = this.yearOutro.hidden = true;
     }
     // captions (legacy clock)
     const c: CaptionCue | undefined = t < T.free + 0.1 ? CAPTIONS.find((x) => t >= x.start && t < x.end) : undefined;
     this.updateCaption(c, t);
     // free UI
-    const showFree = t >= T.free - 0.15;
+    const showFree = t >= T.free;
     if (showFree !== this.freeShown) {
       this.freeShown = showFree;
       if (showFree) {
@@ -475,22 +499,71 @@ export class UI {
     }
   }
 
+  private bindWeekReader() {
+    const btn = this.readWeek;
+    const hold = (id: number) => {
+      if (this.heldPointer !== null || !this.yearDirector || this.yearCard.hidden) return;
+      this.heldPointer = id;
+      this.yearDirector.pause();
+      this.yearCard.classList.add('reading');
+      btn.setAttribute('aria-pressed', 'true');
+    };
+    const release = () => {
+      if (this.heldPointer === null) return;
+      this.heldPointer = null;
+      this.yearCard.classList.remove('reading');
+      btn.setAttribute('aria-pressed', 'false');
+      // The tab's visibility handler owns suspension while backgrounded.
+      if (!document.hidden) this.yearDirector?.resume();
+    };
+    btn.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary || e.button !== 0 || this.heldPointer !== null) return;
+      btn.setPointerCapture(e.pointerId);
+      hold(e.pointerId);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      btn.addEventListener(type, (e) => { if (e.pointerId === this.heldPointer) release(); });
+    }
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); hold(-1); }
+    });
+    btn.addEventListener('keyup', (e) => {
+      if (this.heldPointer === -1 && (e.key === ' ' || e.key === 'Enter')) release();
+    });
+    btn.addEventListener('blur', release);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+  }
+
   private updateYearCard(t: number) {
-    const inCard = t >= YEAR_INTRO - 0.02 && t < YEAR_OUTRO_START - 0.05;
-    if (!inCard) { this.yearCard.hidden = true; return; }
+    const inCard = t >= YEAR_INTRO && t < YEAR_OUTRO_START;
+    if (!inCard) {
+      this.yearCard.hidden = true;
+      this.lightDay.hidden = this.score.hidden = true;
+      if (this.orbit.dataset.quarter) delete this.orbit.dataset.quarter;
+      this.curYearWeek = -1;
+      return;
+    }
     this.yearCard.hidden = false;
     const idx = yearWeekAt(t);
     if (idx === this.curYearWeek) return;
     this.curYearWeek = idx;
     const w = YEAR_WEEKS[idx];
+    const cut = weekPortraits[idx];
     const cat = YEAR_CATS[w.category];
+    this.lightDay.hidden = w.week !== 47;
+    this.score.hidden = !cut.score;
+    this.score.textContent = cut.score;
+    this.score.classList.toggle('time', w.week === 17);
+    this.orbit.dataset.quarter = String(Math.min(4, Math.floor(idx / 13) + 1));
     this.ycWeek.textContent = 'W' + String(w.week).padStart(2, '0');
     this.ycDate.textContent = w.start + ' — ' + w.end;
     this.ycCat.textContent = cat.label;
-    this.ycCat.style.color = cat.colors[0];
-    this.ycCat.style.borderColor = cat.colors[0] + '66';
-    this.ycMonth.textContent = String(w.month).padStart(2, '0');
-    this.ycHeadline.textContent = w.headline;
+    this.ycCat.style.color = cut.mood === 'quiet' ? '#a7cbeb' : cat.colors[0];
+    this.ycShort.textContent = cut.title;
+    this.ycShort.classList.toggle('long', cut.title.length >= 14);
+    this.ycHeadline.textContent = cut.detail;
     this.ycAlso.textContent = w.also || '';
     this.yearCard.classList.remove('swap');
     void this.yearCard.offsetWidth;
@@ -513,7 +586,7 @@ export class UI {
       row.className = 'yrow' + (w.major ? ' major' : '');
       const a = document.createElement('span'); a.className = 'yw'; a.textContent = 'W' + String(w.week).padStart(2, '0');
       const b = document.createElement('span'); b.className = 'yd'; b.textContent = w.start + '—' + w.end;
-      const c = document.createElement('span'); c.className = 'yh'; c.textContent = w.headline;
+      const c = document.createElement('span'); c.className = 'yh'; c.textContent = weekPortraits[w.week - 1].detail;
       const cat = document.createElement('span'); cat.className = 'cat'; cat.textContent = YEAR_CATS[w.category].label;
       cat.style.color = YEAR_CATS[w.category].colors[0];
       c.appendChild(cat);

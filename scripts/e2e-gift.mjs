@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-const out = '/Users/cubxxw/data/ember-2027/.shots';
+const out = process.env.DEV_ARTIFACT_DIR || '.shots';
+fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const page = await ctx.newPage();
@@ -16,7 +17,9 @@ await page.screenshot({ path: out + '/gift_sheet.png' });
 await page.fill('#g-name', '小满');
 await page.fill('#g-blessing', '愿新岁，光向你而来');
 await page.fill('#g-sender', '阿澈');
-await page.setInputFiles('#g-photo-input', '/tmp/testphoto.jpg');
+await page.setInputFiles('#g-photo-input', {
+  name: 'test.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync('public/og.jpg'),
+});
 await page.waitForSelector('#photo-slots .photo-slot.filled img', { timeout: 8000 });
 await page.screenshot({ path: out + '/gift_filled.png' });
 await page.click('#btn-generate');
@@ -49,5 +52,5 @@ await page2.screenshot({ path: out + '/gift_entry.png' });
 console.log('page2 state', JSON.stringify(await page2.evaluate(() => window.__ember.state())));
 console.log('LOGS1', logs.slice(0, 6).join(' | ') || '(none)');
 console.log('LOGS2', logs2.slice(0, 6).join(' | ') || '(none)');
-fs.writeFileSync('/tmp/ember-gift-link.txt', link);
+fs.writeFileSync(out + '/test-gift.txt', link);
 await browser.close();

@@ -27,6 +27,9 @@ export interface ShellDef {
   hollow?: number;
   flashStrength?: number;
   flat?: number;
+  /** Group a chrysanthemum into loose sheaves of burning stars. */
+  streamers?: number;
+  splitDelay?: number;
 }
 
 export interface FXEnv {
@@ -83,7 +86,7 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
     if (lt < 0.1) { lifeMul = 0.62; sizeMul = 1.14; }
     else if (lt < 0.34) { lifeMul = 1.3; sizeMul = 0.82; }
     s.life = liveLife * lifeMul * (0.8 + 0.38 * rand());
-    s.cool = 1;
+    s.cool = 0.78 + 0.44 * rand();
     const big = rand() < glitter;
     s.size = size0 * sizeMul * (big ? 1.55 : 0.9 + 0.25 * rand());
     s.seed = rand();
@@ -95,7 +98,30 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
     s.stretch = stretch * (0.6 + 0.6 * rand());
   };
 
-  if (kind === 'peony' || kind === 'chrysanthemum') {
+  if (kind === 'chrysanthemum' && def.streamers) {
+    // Each bundle has one direction, mass and colour. Powder grains shear off
+    // behind its head, cool independently and bow in the prevailing wind.
+    const arms = Array.from({ length: def.streamers }, (_, i) => {
+      const a = (i + rand() * 0.63) * 2 * Math.PI / def.streamers!;
+      const z = (rand() - 0.5) * 1.48;
+      const v = v0 * (1.01 + rand() * 0.33) / Math.sqrt(1 + z * z);
+      return { a, z, v, col: pick(colors, rand), mass: 0.85 + rand() * 0.3 };
+    });
+    env.sparks.spawn(n, (i, s) => {
+      const arm = arms[i % arms.length];
+      const head = i < arms.length;
+      const u = head ? 1 : 0.33 + 0.66 * Math.sqrt(rand());
+      const a = arm.a + gauss(rand) * (0.009 + 0.038 * (1 - u));
+      const speed = arm.v * u;
+      putBase(s, ox, oy, oz, Math.cos(a) * speed, Math.sin(a) * speed,
+        speed * arm.z, head ? colors[1] ?? arm.col : arm.col);
+      s.life *= head ? 1.16 : Math.pow(u, 1.7);
+      s.size *= head ? 1.45 : 0.53 + 0.32 * rand();
+      s.drag = drag * arm.mass * (1.09 - u * 0.17);
+      s.stretch *= head ? 1.05 : 0.54;
+      s.grav *= 0.8 + 0.4 * rand();
+    });
+  } else if (kind === 'peony' || kind === 'chrysanthemum') {
     const chrys = kind === 'chrysanthemum';
     const localLife = chrys ? baseLife * 1.28 : baseLife;
     const localV = chrys ? v0 * 0.94 : v0;
@@ -184,7 +210,7 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
   } else if (kind === 'crossette') {
     const stars = Math.max(12, Math.floor((def.count ?? 30) * cs));
     const localV = v0 * 0.86;
-    const splitDelay = 0.54;
+    const splitDelay = def.splitDelay ?? 0.54;
     const splitColor = def.colors.length > 1 ? hexToLinear(def.colors[1]) : [1, 0.95, 0.85] as [number, number, number];
     const k = drag;
     for (let i = 0; i < stars; i++) {
@@ -210,7 +236,7 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
           const d2x = sq2 * Math.cos(th2), d2y = u2, d2z = sq2 * Math.sin(th2);
           const sp2 = 1.25 * (0.75 + 0.45 * rand());
           putBase(s2, px, py, pz, d2x * sp2, d2y * sp2, d2z * sp2, splitColor);
-          s2.life = 1.25 * (0.8 + 0.4 * rand());
+          s2.life = Math.min(1.25, splitDelay * 2.4) * (0.8 + 0.4 * rand());
           s2.size = size0 * 1.15;
           s2.stretch = 0.04;
         });
@@ -339,7 +365,7 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
     });
   }
 
-  // faint lingering smoke motes & slow embers (only for the big shell families)
+  // Individual cinders. The wide smoke is lit separately in the harbour pass.
   if (kind === 'peony' || kind === 'chrysanthemum' || kind === 'willow') {
     const sc = Math.min(1.35, def.scale ?? 1);
     const smokeN = Math.max(4, Math.floor(8 * cs * sc));
@@ -349,10 +375,10 @@ export function fireBurst(env: FXEnv, def: ShellDef, origin: [number, number, nu
       s.x = ox + Math.cos(a) * r; s.y = oy + Math.sin(a) * r * (hollow > 0.05 ? 0.92 : 0.75); s.z = (rand() - 0.5) * 0.3;
       s.vx = Math.cos(a) * 0.05; s.vy = 0.045 + rand() * 0.055; s.vz = 0;
       s.life = 2.6 + rand() * 1.6; s.cool = 1;
-      s.size = (0.06 + 0.035 * rand()) * (0.75 + 0.35 * sc);
+      s.size = (0.007 + 0.007 * rand()) * (0.75 + 0.35 * sc);
       s.seed = rand();
-      s.r = 0.16; s.g = 0.135; s.b = 0.11;
-      s.turb = 1.4; s.drag = 2.4; s.grav = 0.03; s.buoy = 0.035; s.stretch = 0;
+      s.r = 0.57; s.g = 0.27; s.b = 0.075;
+      s.turb = 0.74; s.drag = 1.72; s.grav = 0.64; s.buoy = 0.035; s.stretch = 0.09;
     });
   }
 }
