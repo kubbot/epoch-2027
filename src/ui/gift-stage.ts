@@ -62,7 +62,7 @@ export class GiftStage {
   update(d: Director, gift: GiftData, muted: boolean) {
     const show = !!(gift.name || gift.blessing || gift.photos?.length) &&
       d.started && d.phase === 'main' && d.time >= T.finale;
-    this.stage.hidden = !show;
+    if (this.stage.hidden === show) this.stage.hidden = !show;
     if (!show) return;
     if (gift !== this.current) {
       this.current = gift;
@@ -72,13 +72,14 @@ export class GiftStage {
     }
     // During the particle inscription the canvas itself becomes tappable.
     const inscription = d.time >= 137.8 && d.time < 145.4;
-    this.hit.hidden = !inscription;
-    this.text.hidden = inscription || d.time > 137.8;
-    this.replay.hidden = d.time < 145.4;
+    if (this.hit.hidden === inscription) this.hit.hidden = !inscription;
+    if (this.text.hidden !== (d.time >= 137.8)) this.text.hidden = d.time >= 137.8;
+    if (this.replay.hidden !== (d.time < 145.4)) this.replay.hidden = d.time < 145.4;
     this.stage.classList.toggle('after', d.freeActive());
-    document.getElementById('gift-sound')!.hidden = !muted;
+    const sound = document.getElementById('gift-sound')!;
+    if (sound.hidden === muted) sound.hidden = !muted;
     const duo = this.duo, state = duo.replayState;
-    this.together.hidden = !gift.room;
+    if (this.together.hidden === !!gift.room) this.together.hidden = !gift.room;
     if (!gift.room) return;
     const key = [duo.connected, duo.canReplay, state, duo.replayRemaining].join('|');
     if (this.roomKey === key) return;

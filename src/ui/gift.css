@@ -40,7 +40,9 @@
 #gift-form .field em{color:#c0b9ad}
 #gift-form .field>span{font-size:12.5px}
 #gift-form .sheet-note{letter-spacing:0}
-#gift-form .btn-primary{position:sticky;bottom:0;background:linear-gradient(112deg,#fff0cf,#f3c586);color:#241306;box-shadow:0 2px 22px #0a0604b8}
+#gift-form{min-height:0;display:flex;flex-direction:column}
+#gift-stage button,#sheet :is(button,summary,a){touch-action:manipulation}
+#gift-form .btn-primary{flex:none;margin:4px 22px 12px;background:linear-gradient(112deg,#fff0cf,#f3c586);color:#241306;box-shadow:0 2px 22px #0a0604b8}
 #gift-form .btn-primary:lang(en){letter-spacing:.06em}
 #gift-result{gap:12px}
 #gift-result .result-sub,#video-note{font-size:12px;line-height:1.65;text-align:center;margin:0;color:#d7cfc5;letter-spacing:.015em}

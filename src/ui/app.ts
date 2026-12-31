@@ -178,10 +178,11 @@ export class UI {
           <div><div class="sheet-overline">A FIREWORK FOR YOU</div><h2 id="gift-title">${tr('把烟花送给你喜欢的人')}</h2></div>
           <button class="icon-btn" data-close aria-label="${tr('关闭')}">✕</button>
         </header>
-        <div class="sheet-body" id="gift-form">
+        <div id="gift-form">
+          <div class="sheet-body">
           <label class="field"><span>${tr('TA 的名字')} <em>${tr('会化作终章的粒子文字')}</em></span><input id="g-name" type="text" maxlength="12" placeholder="${tr('例如：小满')}" /></label>
           <div class="field"><span><label for="g-blessing">${tr('祝福语')}</label> <em>${tr('最多 40 字')}</em></span>
-            <textarea id="g-blessing" maxlength="40" rows="2" placeholder="${tr('零点，一起看烟花吗？')}"></textarea>
+            <textarea id="g-blessing" maxlength="40" rows="2" placeholder="${tr('把想说的话写进烟花')}"></textarea>
             <div class="idea-chips" id="blessing-ideas"></div>
           </div>
           <label class="field"><span>${tr('署名')} <em>${tr('选填')}</em></span><input id="g-sender" type="text" maxlength="12" placeholder="${tr('例如：永远爱你的我')}" /></label>
@@ -191,7 +192,8 @@ export class UI {
           </div>
           <label class="duo-choice"><input id="g-duo" type="checkbox" />${tr('和对方约好，倒数三秒一起看')}</label>
           <div class="sheet-note">${tr('拿到链接的人都能看到名字、祝福和照片。同屏会通过公共服务同步播放状态和烟花动作。')}</div>
-          <button class="btn-primary wide" id="btn-generate"><span>${tr('预览与分享')}</span></button>
+          </div>
+          <button class="btn-primary" id="btn-generate"><span>${tr('预览与分享')}</span></button>
         </div>
         <div class="sheet-body" id="gift-result" hidden>
           <button id="btn-preview" class="dedication-preview">
@@ -325,7 +327,10 @@ export class UI {
       const idea = tr(key);
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = idea;
-      b.addEventListener('click', () => { $<HTMLTextAreaElement>('g-blessing').value = idea; });
+      b.addEventListener('click', () => {
+        $<HTMLTextAreaElement>('g-blessing').value = idea;
+        if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+      });
       ideas.appendChild(b);
     }
 
@@ -371,7 +376,10 @@ export class UI {
     };
     // Hide controls, never the film. Pointer or keyboard activity brings them back.
     let timer = 0;
-    const reveal = () => {
+    const reveal = (event?: Event) => {
+      // On iOS, exposing unrelated controls under the first touch can turn
+      // an intended button activation into a hover-only gesture.
+      if (event?.target instanceof Element && event.target.closest('#gift-stage, #sheet')) return;
       this.hud.classList.remove('quiet');
       clearTimeout(timer);
       timer = window.setTimeout(() => this.hud.classList.add('quiet'), 2750);
@@ -898,7 +906,7 @@ export class UI {
     this.renderPhotoSlots();
     (this.root.querySelector('#gift-form') as HTMLElement).hidden = false;
     (this.root.querySelector('#gift-result') as HTMLElement).hidden = true;
-    this.root.querySelector('#gift-form')!.scrollTop = 0;
+    this.root.querySelector('#gift-form .sheet-body')!.scrollTop = 0;
     this.presentGiftSheet();
   }
 

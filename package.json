@@ -1,6 +1,6 @@
 {
   "name": "epoch-2027",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5273",

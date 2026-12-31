@@ -70,7 +70,11 @@ try {
   assert.equal(await b.isVisible('#entry'), false);
   await b.tap('#gift-sound');
   await b.waitForFunction(() => !window.__ember.state().muted && window.__ember.audio.ctx.state === 'running');
+  await b.waitForFunction(() => document.querySelector('#hud').classList.contains('quiet'));
   await b.tap('#gift-dedication');
+  await b.waitForSelector('#gift-result:not([hidden])', {timeout: 2500});
+  assert(await b.evaluate(() => document.querySelector('#hud').classList.contains('quiet')));
+  assert.match(await b.textContent('#result-wish'), /零点/);
   assert.equal(await b.textContent('#link-box'), link);
   assert.equal((await stage(b)).room, '');
   await b.tap('#btn-new');
