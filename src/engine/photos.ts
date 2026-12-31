@@ -37,9 +37,11 @@ export class PhotoRing {
       try {
         const img = new Image();
         img.decoding = 'async';
-        img.src = url;
-        if (img.decode) { await img.decode().catch(() => new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(new Error('img')); })); }
-        else { await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(new Error('img')); }); }
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error('invalid photo'));
+          img.src = url;
+        });
         const tex = gl.createTexture()!;
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);

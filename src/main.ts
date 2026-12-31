@@ -2,6 +2,7 @@ import './styles.css';
 import { Renderer, type Quality } from './engine/renderer';
 import { Director } from './show/director';
 import { AudioEngine } from './audio/engine';
+import { preloadLetter } from './audio/letter';
 import { buildShapeLayers } from './show/shapes';
 import { UI } from './ui/app';
 import { readGiftFromLocation, type GiftData } from './social/gift';
@@ -39,6 +40,7 @@ async function boot() {
     return;
   }
   const audio = new AudioEngine();
+  void preloadLetter().catch(() => undefined);
   const countScale = quality === 'high' ? 1 : quality === 'medium' ? 0.84 : 0.64;
   const director = new Director(renderer, audio, countScale);
 
@@ -88,10 +90,9 @@ async function boot() {
     onGiftPreview: async (gift) => { await previewGift(gift); },
     onGiftSave: async (gift) => {
       session.gift = gift; session.isGiftLink = true;
-      if (gift.room) session.roomId = gift.room;
+      ensureRoom(gift.room);
       await director.setGift(gift);
       ui.renderEntry(gift, true);
-      if (gift.room) ensureRoom(gift.room, gift.sender || gift.name || '我');
     },
     getCurrentGift: () => session.gift,
   });
@@ -121,12 +122,14 @@ async function boot() {
     onNotice: (text) => ui.showDuoNotice(text),
   });
 
-  function ensureRoom(roomId: string, name: string) {
-    if (!roomId) return;
-    if (roomConnected === roomId) { duo.updateName(name); return; }
+  function ensureRoom(roomId = '') {
+    session.roomId = roomId;
+    if (roomConnected === roomId) return;
     roomConnected = roomId;
     session.duoBothFull = false;
-    duo.connect(roomId, name);
+    // The broker is public. Never forward the sender or recipient's name.
+    if (roomId) duo.connect(roomId);
+    else duo.disconnect();
   }
 
   director.setHooks({
@@ -138,15 +141,14 @@ async function boot() {
     audio.stopAll();
     await director.startShow(startAt);
     audio.setMuted(session.muted);
-    if (session.gift.room) ensureRoom(session.gift.room, session.gift.sender || session.gift.name || '我');
+    ensureRoom(session.gift.room);
     ui.update(director);
   }
 
   async function previewGift(gift: GiftData) {
     session.gift = gift; session.isGiftLink = true;
-    if (gift.room) session.roomId = gift.room;
+    ensureRoom(gift.room);
     await director.setGift(gift);
-    if (gift.room) ensureRoom(gift.room, gift.sender || gift.name || '我');
     ui.dismissEntry();
     await startShow(legacyToGlobal(T.finale));
     ui.toast('正在为你播放 TA 的专属终章', true);
@@ -239,7 +241,7 @@ async function boot() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) director.pause();
-    else director.resume();
+    else if (!ui.choosingChapter) director.resume();
   });
 
   // ---------- debug / QA api ----------

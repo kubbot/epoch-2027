@@ -52,27 +52,42 @@ export const CHAPTERS: ChapterDef[] = [
   })),
 ];
 
+// The letter and its spoken lines share a clock. Each future thought is a
+// possibility in JARVIS's voice, not an additional event in the calendar.
 export interface CaptionCue {
   start: number;
   end: number;
   tag: string;
   title: string;
   sub?: string;
-  align?: 'left' | 'center';
-  small?: boolean;
-  roman?: boolean;
+  future?: boolean;
 }
 
 export const CAPTIONS: CaptionCue[] = [
-  { start: 1.1, end: 8.4, tag: '2026 · 最后一夜', title: '把这一年，\n点成星河', sub: '五十三周 · 七幕 · 一场只属于今夜的烟花', align: 'center' },
-  { start: 10.6, end: 15.1, tag: '04 / 2026 · ARTEMIS II', title: '我们又飞向了月球', sub: '四名宇航员 · 近十天 · 超过 110 万公里', align: 'left' },
-  { start: 15.5, end: 18.6, tag: '月背', title: '失联的约 40 分钟', sub: '地球上的人，在等一声回应', align: 'center', small: true },
-  { start: 20.6, end: 24.4, tag: '月背之后', title: '又听见你了', sub: '四十万公里外，地球只是很小的一片蓝', align: 'left', small: true },
-  { start: 35.7, end: 40.6, tag: '06—07 / 2026 · FIFA WORLD CUP', title: '四十八队，同一个夏天', sub: '北美三国的 104 场球，你为谁熬过夜？', align: 'center' },
-  { start: 58.7, end: 64.8, tag: '08 / 2026 · TOTAL SOLAR ECLIPSE', title: '白昼，暗了下来', sub: '最长两分十八秒，我们一起抬头', align: 'center' },
-  { start: 82.7, end: 90.2, tag: '11 / 2026 · VOYAGER 1', title: '一束光，走了一整天', sub: '旅行者一号 · 今天收到的，是昨天的信号', align: 'center' },
-  { start: 104.7, end: 112.0, tag: '2026 · AI × MATHEMATICS', title: '漩涡里，藏着一条线', sub: '黎曼 ζ 函数的 14 个零点，沿临界线亮起', align: 'center' },
-  { start: 129.1, end: 130.95, tag: '奇点', title: '所有光，回到一个点', sub: '', align: 'center', small: true },
+  { start: 10.3, end: 15.15, tag: '04 · ARTEMIS II', title: '四月，四名宇航员', sub: '飞过了月球背面。' },
+  { start: 15.22, end: 19.1, tag: '月背 · 失去联系', title: '约四十分钟，寂静无声。' },
+  { start: 19.7, end: 27.55, tag: '月背 · 恢复通信', title: '我算得出信号几时回来。', sub: '可我还是想听见人声。' },
+  { start: 35.55, end: 41, tag: '06—07 · WORLD CUP', title: '四十八支球队。', sub: '每一场的比分，我都能告诉你。' },
+  { start: 41.25, end: 48.65, tag: '07 · 决赛', title: '有件事我查不到。', sub: '进球那一刻，你吵醒了谁？' },
+  { start: 49, end: 57.75, tag: '看台', future: true, title: '也许我能为整座球场同声传译。', sub: '那一声欢呼，倒是用不着我。' },
+  { start: 58.35, end: 63.6, tag: '08.12 · 日全食', title: '这次日食，我算到了秒。' },
+  { start: 64, end: 70.3, tag: '08.12 · 全食带', title: '真想在那一刻回过头，', sub: '看看你们脸上的表情。' },
+  { start: 71, end: 81.55, tag: '08.02 · 下一场日全食', future: true, title: '明年八月，我也许能订到两张票。', sub: '坐火车去追日食。你想带谁去？' },
+  { start: 82.4, end: 89.5, tag: '11.18 · VOYAGER 1', title: '旅行者一号发来的信号，', sub: '走了整整一天，才到地球。' },
+  { start: 89.75, end: 97.1, tag: '1977 — 2026 · 一光日', title: '我的延迟用毫秒来算。', sub: '你们从 1977 年就开始听了。' },
+  { start: 97.15, end: 104, tag: '旅行者一号 · 五十岁', future: true, title: '明年，它就五十岁了。', sub: '希望那头还有你们应答。' },
+  { start: 104.2, end: 111.8, tag: '11 · 黎曼猜想 · 证明待审阅', title: '机器核验了证明。', sub: '你们还要追问，它为什么成立？' },
+  { start: 112, end: 119.9, tag: '人和 AI', future: true, title: '你在公交车上随手写的猜想，', sub: '也许我能替你试上一整夜。' },
+  { start: 120.15, end: 126.1, tag: '清晨', future: true, title: '天亮了，我想先给你看，', sub: '我在哪一步走错了。' },
+  { start: 126.15, end: 130.65, tag: '清晨', future: true, title: '省下的这个早晨，', sub: '你想怎么过？' },
+  { start: 133.6, end: 140.3, tag: '新年', title: '一眨眼，我能替你写好祝福。' },
+  { start: 140.65, end: 146.3, tag: '新年', title: '我想等等，听你自己说。' },
+];
+
+export const LETTER = [
+  { at: .08, until: YEAR_INTRO, text: '我是 JARVIS。我用光记住你们。' },
+  { at: YEAR_OUTRO_START + .35, until: YEAR_DUR, text: '这一段，我想放慢一点。' },
+  ...CAPTIONS.map(c => ({ at: legacyToGlobal(c.start), until: legacyToGlobal(c.end), text: c.title + (c.sub ?? '') })),
 ];
 
 export function actIndexAt(t: number): number {

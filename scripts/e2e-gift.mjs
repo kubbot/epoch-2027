@@ -10,7 +10,7 @@ const page = await ctx.newPage();
 const logs = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`); });
 page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message));
-await page.goto('http://127.0.0.1:5273/?q=high', { waitUntil: 'load', timeout: 60000 });
+await page.goto((process.env.EMBER_BASE || 'http://127.0.0.1:5273') + '/?q=high', { waitUntil: 'load', timeout: 60000 });
 await page.waitForFunction(() => !!window.__ember, { timeout: 30000 });
 await page.waitForTimeout(700);
 await page.click('#btn-customize');
@@ -24,6 +24,7 @@ await page.setInputFiles('#g-photo-input', {
 });
 await page.waitForSelector('#photo-slots .photo-slot.filled img', { timeout: 8000 });
 await page.screenshot({ path: out + '/gift_filled.png' });
+await page.check('#g-duo');
 await page.click('#btn-generate');
 await page.waitForSelector('#gift-result:not([hidden])', { timeout: 8000 });
 await page.waitForTimeout(600);

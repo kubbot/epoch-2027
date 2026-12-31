@@ -172,23 +172,12 @@ export function directLocal(promptRaw: string): AIResult {
 
 // ---------------- optional LLM backend (OpenAI-compatible) ----------------
 export interface LLMConfig { baseUrl: string; model: string; apiKey: string; }
-const LLM_KEY = 'ember.llm.v1';
-
-export function loadLLMConfig(): LLMConfig | null {
-  try {
-    const raw = localStorage.getItem(LLM_KEY);
-    if (!raw) return null;
-    const c = JSON.parse(raw) as LLMConfig;
-    if (!c || !c.baseUrl || !c.model) return null;
-    return { baseUrl: String(c.baseUrl).slice(0, 200), model: String(c.model).slice(0, 80), apiKey: String(c.apiKey || '').slice(0, 300) };
-  } catch { return null; }
-}
-export function saveLLMConfig(cfg: LLMConfig | null) {
-  try {
-    if (!cfg) localStorage.removeItem(LLM_KEY);
-    else localStorage.setItem(LLM_KEY, JSON.stringify(cfg));
-  } catch { /* ignore */ }
-}
+// Optional credentials live only as long as the tab. Drop the previous
+// persistent setting without reading its contents.
+try { if (typeof window !== 'undefined') window.localStorage.removeItem('ember.llm.v1'); } catch { /* disabled storage */ }
+let sessionConfig: LLMConfig | null = null;
+export function loadLLMConfig() { return sessionConfig; }
+export function saveLLMConfig(cfg: LLMConfig | null) { sessionConfig = cfg; }
 
 const KINDS: ShellKind[] = ['peony', 'chrysanthemum', 'willow', 'ring', 'palm', 'crossette', 'heart', 'star', 'spiral', 'saturn', 'doubleHelix', 'butterfly'];
 const SYSTEM_PROMPT = [

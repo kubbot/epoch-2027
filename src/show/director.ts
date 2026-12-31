@@ -127,6 +127,7 @@ export class Director {
   }
 
   // ================= 2026 week-by-week chapter =================
+  get voiceLevel() { return this.audio.voiceLevel; }
   globalTime(): number { return this.phase === 'year' ? this.time : (this.started ? YEAR_DUR + (this.time - LEGACY_ACT1_START) : 0); }
   get totalDuration(): number { return TOTAL_DURATION; }
   private dialNode(i: number): [number, number] {

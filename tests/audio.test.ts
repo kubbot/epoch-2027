@@ -13,7 +13,8 @@ function transport() {
   };
   const schedule = vi.fn();
   Object.assign(engine, {
-    ctx: clock, replaceBuses: vi.fn(), scheduleYearScore: vi.fn(), scheduleScore: schedule,
+    backing: { gain: { cancelScheduledValues: vi.fn(), setValueAtTime: vi.fn() } },
+    queueLetter: vi.fn(), ctx: clock, replaceBuses: vi.fn(), scheduleYearScore: vi.fn(), scheduleScore: schedule,
   });
   return { engine, clock, schedule };
 }

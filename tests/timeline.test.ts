@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ACTS, CAPTIONS, CHAPTERS, T, TOTAL_DURATION, actIndexAt, legacyToGlobal, globalToLegacy } from '../src/show/timeline';
+import { ACTS, CAPTIONS, LETTER, CHAPTERS, T, TOTAL_DURATION, actIndexAt, legacyToGlobal, globalToLegacy } from '../src/show/timeline';
 import { YEAR_DUR } from '../src/show/year2026';
 import { SHAPE_NAMES, SHAPE_INDEX, SHAPE_LAYERS } from '../src/show/shapes';
 
@@ -53,10 +53,20 @@ describe('show timeline', () => {
     const sorted = [...CAPTIONS].sort((a, b) => a.start - b.start);
     for (let i = 0; i < sorted.length; i++) {
       expect(sorted[i].start).toBeLessThan(sorted[i].end);
-      expect(sorted[i].end).toBeLessThanOrEqual(T.finale + 1.2);
-      if (i > 0) expect(sorted[i].start).toBeGreaterThanOrEqual(sorted[i - 1].end - 0.35);
+      expect(sorted[i].start).toBeGreaterThanOrEqual(T.act1);
+      expect(sorted[i].end).toBeLessThanOrEqual(146.95);
+      if (i > 0) expect(sorted[i].start).toBeGreaterThanOrEqual(sorted[i - 1].end);
       expect(sorted[i].title.length).toBeGreaterThan(2);
     }
+  });
+
+  it('gives the listener a full letter and gives the last fireworks the stage', () => {
+    expect(LETTER[0].text).toContain('JARVIS');
+    expect(LETTER).toHaveLength(20);
+    expect(LETTER[2].at).toBeGreaterThan(YEAR_DUR);
+    expect(CAPTIONS.filter(c => c.future).length).toBeGreaterThanOrEqual(4);
+    expect(LETTER.at(-1)!.until).toBeLessThan(legacyToGlobal(146.95));
+    for (const c of LETTER) expect(c.until - c.at).toBeGreaterThan(3);
   });
 
   it('declares a contiguous set of formation shape layers', () => {

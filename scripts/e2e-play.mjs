@@ -15,7 +15,7 @@ const hook = (p, tag) => {
 if (process.env.LOCAL_DUO) await ctx.routeWebSocket(/^wss:/, ws => ws.close());
 const page = await ctx.newPage();
 hook(page, 'A');
-await page.goto('http://127.0.0.1:5273/?q=high&auto=1&t=212.74', { waitUntil: 'load', timeout: 60000 });
+await page.goto((process.env.EMBER_BASE || 'http://127.0.0.1:5273') + '/?q=high&auto=1&t=212.74', { waitUntil: 'load', timeout: 60000 });
 await page.waitForFunction(() => !!window.__ember, { timeout: 30000 });
 await page.waitForFunction(() => window.__ember.state().free, { timeout: 15000 });
 await page.waitForTimeout(1400);

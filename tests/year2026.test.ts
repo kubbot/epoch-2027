@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { weekPortraits } from '../src/show/weekPortraits';
 import { describe, it, expect } from 'vitest';
 import {
   YEAR_WEEKS, YEAR_CATS, YEAR_DUR, YEAR_INTRO, WEEK_DUR, YEAR_OUTRO, YEAR_OUTRO_START, yearWeekAt, YEAR_MONTH_LABELS,
@@ -17,6 +19,24 @@ describe('2026 week-by-week review', () => {
     });
     expect(YEAR_WEEKS[0].start).toBe('01.01');
     expect(YEAR_WEEKS[52].end).toBe('12.31');
+  });
+
+  it('links each cut to sources dated within its ISO week', () => {
+    const ledger = readFileSync(new URL('../docs/calendar-sources.md', import.meta.url), 'utf8');
+    const rows = ledger.split('\n').filter(line => line.startsWith('| W'));
+    expect(rows).toHaveLength(YEAR_WEEKS.length);
+    YEAR_WEEKS.forEach(({ week, start, end }, i) => {
+      const [, label, dates, title, sources] = rows[i].split('|').map(s => s.trim());
+      expect(label).toBe('W' + String(week).padStart(2, '0'));
+      expect(title).toBe(weekPortraits[i].title);
+      expect(sources).toContain('](https://');
+      for (const value of dates.split(' / ')) {
+        const match = /^(\d{2})\.(\d{2})(?:–(\d{2}))?(?: 起)?$/.exec(value);
+        expect(match, label).not.toBeNull();
+        const [, month, first, last = first] = match!;
+        expect(month + '.' + first >= start && month + '.' + last <= end, label).toBe(true);
+      }
+    });
   });
 
   it('gives every week a headline and a firework', () => {
@@ -55,7 +75,7 @@ describe('2026 week-by-week review', () => {
   });
 
   it('carries the six anchor events of the show', () => {
-    const all = YEAR_WEEKS.map((w) => w.headline).join(' | ');
+    const all = YEAR_WEEKS.flatMap((w) => [w.headline, w.also]).join(' | ');
     expect(all).toContain('阿耳忒弥斯 II 发射');
     expect(all).toContain('世界杯开幕');
     expect(all).toContain('日全食');

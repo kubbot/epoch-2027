@@ -65,6 +65,36 @@ vec3 crown(vec2 q, float t, float seed, float aa) {
   return tone * ((ray + sparks * 1.3 + gauss(d, .014) * .056) * fade + hot * (1. + shape) * 1.5);
 }
 
+// One blue return signal in the heart of the 53-week shell. Paths on the
+// near side have tighter highlights than those turning behind the core.
+vec3 signalCore(vec2 q, float t, float aa) {
+  float r = length(q);
+  if (r > .68) return vec3(0.);
+  float a = atan(q.y, q.x + .000001);
+  float beat = .5 + .5 * cos(1.91*t);
+  vec3 cyan = vec3(.12,.62,1.);
+  vec3 col = cyan * .15 * exp(-r*5.);
+  for(int i=0; i<4; i++) {
+    float k = float(i);
+    float phase = t*(.38 + k*.11) + k*1.57;
+    float m = a + phase;
+    float radius = .243 + .014*k + .045*sin(3.*m + sin(2.*a - t*.5))
+      + .027*cos(5.*a - phase) + .02*beat;
+    float dist = r-radius;
+    float w = .5 + .5*cos(m*2.-t);
+    float fil = gauss(dist, aa*.67+.0018) + .15*gauss(dist,.019);
+    float dust = hash(floor(fract(a/TAU)*242.) + k*57.);
+    col += mix(cyan,vec3(.65,1.,1.),w*w) * fil * (.23 + .86*w*w + .32*dust);
+  }
+  float orbit = a + t*.85;
+  float point = length(q-vec2(cos(t*.85),-sin(t*.85))*.392);
+  col += cyan * gauss(r-.392, .003+aa*.44) * pow(.5+.5*cos(orbit-.51),8.)*.88;
+  col += vec3(.62,.91,1.)*(1.2*gauss(point,.014)+.38*gauss(point,.045));
+  col += cyan*(.86*gauss(r,.084+.052*beat) + .42*gauss(r-.17,.046));
+  col += vec3(.68,.94,1.)*star(q,.024+.012*beat)*1.9;
+  return col;
+}
+
 // Exactly 24 divisions on the path. The last glint hands off to the
 // particle emitter at the right endpoint at tWeek + 1 s.
 vec3 lightDay(vec2 q, float aa) {
@@ -120,8 +150,8 @@ void main() {
   vec3 atmosphere = mix(ICE, GOLD, warm) * peak * (.013 + .025 * warm);
   vec3 col = (beads + arcs + atmosphere) * u_pulse;
   if (u_cover > .5) {
-    col += crown(q, u_time * .86, 0., aa) + .75 * crown(q, u_time, .53, aa);
-    col += GOLD * exp(-r * 4.) * .36 + MILK * star(q, .021) * 1.5;
+    col += smoothstep(.31,.55,r)*(crown(q, u_time*.86, 0., aa) + .8*crown(q, u_time, .53, aa));
+    col += signalCore(q, u_time, aa) + GOLD * gauss(r-.63,.2)*.038;
   } else if (u_gather > .0) {
     // Bend each memory inwards with a common spiral and a stagger per
     // quadrant. The last few pixels are a single light, never 53 glints.

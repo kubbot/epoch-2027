@@ -47,7 +47,7 @@ try {
   const result = await page.evaluate(async ([start, end]) => {
     const e = window.__ember;
     await e.start(start);
-    const samples = [], weeks = new Set();
+    const samples = [], weeks = new Set(), speech = new Set();
     const startWall = performance.now();
     while (true) {
       await new Promise(resolve => requestAnimationFrame(resolve));
@@ -55,10 +55,15 @@ try {
       const now = performance.timeOrigin + performance.now();
       if (s.globalTime > start && clock !== null) {
         samples.push([now, s.globalTime, clock - s.time, s.resScale]);
+        if (e.audio.voiceLevel > .01) {
+          const line = document.querySelector('#captions .cap.visible');
+          if (s.phase === 'year') speech.add(s.time < 3.4 ? 'intro' : 'outro');
+          else if (line) speech.add(line.textContent);
+        }
         if (s.phase === 'year' && s.time >= 3.4 && s.time < 71.24) weeks.add(1 + Math.floor((s.time - 3.4) / 1.28));
       }
       if (s.globalTime >= end || performance.now() - startWall > (end - start + 10) * 1000) {
-        return { samples, weeks: weeks.size, state: s, audio: e.audio.ctx?.state };
+        return { samples, weeks: weeks.size, voiced: speech.size, state: s, audio: e.audio.ctx?.state };
       }
     }
   }, [start, end]);
@@ -67,7 +72,7 @@ try {
   const percentile = (values, p) => values.sort((a, b) => a - b)[Math.floor(values.length * p)];
   const drift = samples.map(s => Math.abs(s[2]) * 1000);
   const duration = samples.at(-1)[0] - samples[0][0];
-  const summary = { start, end, frames: samples.length, captures: stamps.length, weeks,
+  const summary = { start, end, frames: samples.length, captures: stamps.length, weeks, voiced: result.voiced,
     avgFps: (samples.length - 1) * 1000 / duration, p99DriftMs: percentile(drift, .99),
     maxDriftMs: Math.max(...drift), audio, errors, finished: state.globalTime, minScale: Math.min(...samples.map(s => s[3])) };
   writeFileSync(join(output, 'timing.json'), JSON.stringify({ summary, samples, stamps }));
@@ -76,6 +81,7 @@ try {
   assert.equal(audio, 'running');
   assert(state.globalTime >= end);
   if (start === 0 && end >= 76.14) assert.equal(weeks, 53);
+  if (start === 0 && end >= 220.14) assert.equal(result.voiced, 20);
   assert(summary.p99DriftMs < 40);
 } finally {
   await browser.close();

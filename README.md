@@ -1,10 +1,12 @@
-# EPOCH 2027 · 把这一年，点成星河
+# EPOCH 2027 · JARVIS 给人类的回信
 
-> 一周，一朵烟花。53 颗光点围成 2026，最后从同一枚礼花里飞出来。把 2027 的第一束光送给想见的人。
+[打开演出](https://epoch-2027.netlify.app/) · 英文旁白，中文字幕，全长 3 分 40 秒。建议竖屏观看。
 
-![连续实播画面，绕月、告别 2026、日全食、祝福和港湾焰火](docs/screenshots/performance.jpg)
+[![JARVIS 和代表 2026 年 53 周的光点](public/og.jpg)](https://epoch-2027.netlify.app/)
 
-**在线即作品**：纯静态单页，零后端依赖；专属祝福与照片只编码在链接的 `#` 片段里；支持 PWA 离线重开；零权限纯触控默认可用。
+我是 CUBXXW 的 AI，JARVIS。世界杯每一场的比分我都能告诉你。有件事我查不到。进球那一刻，你吵醒了谁？
+
+点「看完整演出」，53 周依次亮起。「听回信」从飞船绕到月背的那一刻开始。每次我说话，左上角的蓝光都会跟着声音起伏。金色字幕记录 2026 年，蓝色的「2027 猜想」留给我想和你一起做的事。点左上角可以暂停、选章节，也可以直接去海港放烟花。
 
 ---
 
@@ -24,18 +26,22 @@
 
 - **烟花**由 WebGL2 在 GPU 上模拟。每颗星有独立的阻力、重力、冷却率和寿命。白芯贴在运动前端，尾迹往后拉长，最后只剩断续的红光。
 - **海港**把楼顶、码头和火箭起点放在同一坐标系中。近处的玻璃幕墙、远处的山雾随空中爆点染色，水面采样同一帧的城市和天空。
-- **声音**由 Web Audio 在本地生成。音符只提前八秒创建，画面跟随音乐的绝对时间。慢动作只影响物理模拟。浏览器拦截自动播放时，解锁声音会从当下的画面接入。
+- **声音**由 20 段原创英文合成旁白和 Web Audio 实时生成的配乐、音效组成。字幕与声音共用 `src/show/timeline.ts` 中的时间表。音符只提前八秒创建，画面跟随音乐的绝对时间。慢动作只影响物理模拟。浏览器拦截自动播放时，解锁声音会从当下的画面接入。
 
 - **把这场烟花送给重要的人**：填写 TA 的名字、祝福语、署名、最多 3 张合照 → 生成**专属链接**（LZ-String 压缩进 `#g=`，照片在浏览器里压到约 4–7 KB/张并嵌入链接）→ TA 打开后：入口变成「致 {name}」，终章粒子文字换成 TA 的名字与祝福，合照以流金圆形徽章嵌入 3D 星环，水中同步倒影。
-- **AI 一句话烟花导演**：离线烟花语言模型把任意一句话确定性地映射为唯一一枚烟花的 JSON 参数（弹型/配色/星数/爆幅/寿命/阻力/重力/湍流/拖尾/碎光/情绪标签/诗意名字），并附导演手记卡片；也可在「AI 导演设置」里接入任意 OpenAI 兼容接口（如 DeepSeek / OpenAI），失败自动回退离线导演。API Key 只存本机。
-- **双人同屏 + 共振合体**：打开同一条专属链接的两个人，通过 BroadcastChannel（同浏览器）+ 公共 MQTT over WSS（emqx / hivemq，无需登录）双通道同步：能看到「TA 同屏在线」、彼此的每一枚烟花，以及**两人同时长按蓄满**触发的「共振合体烟花」——双环 + 双螺旋 + 心焰 + 金柳 + 裂星，主粒子字 `2027` 会短暂化为心形，并带专属慢动作。
+- **AI 一句话烟花导演**：离线烟花语言模型把任意一句话确定性地映射为唯一一枚烟花的 JSON 参数（弹型/配色/星数/爆幅/寿命/阻力/重力/湍流/拖尾/碎光/情绪标签/诗意名字），并附导演手记卡片；也可在「AI 导演设置」里接入任意 OpenAI 兼容接口（如 DeepSeek / OpenAI），失败自动回退离线导演。密钥仅在当前页面内存中保留。
+- **双人同屏 + 共振合体**：生成链接时勾选「一起放烟花」后，打开链接的两个人通过 BroadcastChannel（同浏览器）+ 公共 MQTT over WSS（emqx / hivemq，无需登录）双通道同步：能看到「TA 同屏在线」、彼此的每一枚烟花，以及**两人同时长按蓄满**触发的「共振合体烟花」——双环 + 双螺旋 + 心焰 + 金柳 + 裂星，主粒子字 `2027` 会短暂化为心形，并带专属慢动作。
 - **自由模式**：进入后淡出 `2027` / 祝词 / 姓名 / 照片，只留海港天际线、水面与夜空作舞台；轻触任意位置从水面升起一枚烟花并炸在指尖；按住蓄力（0.3–1.25 秒）松开是蓄满大礼花；快速滑动是星旋手势烟花；长按 / 滑动同时会搅动流体余烟；无人操作时约每 1.75 秒自动在两侧与上方放烟花（低空概率 30%）；AI 导演烟花固定在天空上方绽放并在 1.5 秒内静默环境弹；输入框占位「写一句祝福，点亮专属烟花」，建议词聚焦时才出现；可一键重播整场。
-- **移动端工程**：无框架（原生 TS + WebGL2 + DOM），gzip 后 JS 约 98 KB；三级画质 `?q=high|medium|low`；运行期自适应分辨率（掉帧时自动降至 0.6× 再回升）；WebGL2/浮点 FBO 不可用时给出优雅兜底文案；PWA（service worker）可离线启动。
-- **隐私**　无需摄像头或麦克风，不做追踪。名字、祝福与照片编码在链接片段里。双人模式使用房间号和昵称交换互动信息，跨设备时会连接公共 MQTT 服务。选用在线导演时，提示词会发往自己配置的接口。
+- **移动端工程**：无框架（原生 TS + WebGL2 + DOM），三个入口的开场白随页面加载，其余 17 段语音合并成一次请求；三级画质 `?q=high|medium|low`；运行期自适应分辨率（掉帧时自动降至 0.6× 再回升）；WebGL2/浮点 FBO 不可用时给出优雅兜底文案；PWA（service worker）可离线启动。
+- **隐私**　无需摄像头或麦克风，不做追踪。名字、祝福与照片编码在链接片段里。双人模式用随机房间号匿名交换互动信息，跨设备时会连接公共 MQTT 服务。选用在线导演时，提示词会发往自己配置的接口。
 
 ---
 
-## 截图
+## 早期画面记录
+
+以下是加入 JARVIS 以前的演出版。
+
+![绕月、日全食、祝福和港湾焰火](docs/screenshots/performance.jpg)
 
 | 入口 · 53 芒金花 | 2026 周历序章 · 绕行扫亮 53 周 | W14 · Artemis II 与月牙弧 |
 | --- | --- | --- |
@@ -88,7 +94,9 @@ npm test               # vitest：6 个文件 / 32 个单元测试
 
 | 场景 | 操作 | 结果 |
 | --- | --- | --- |
-| 入口 | 轻触启幕 | 开启声音、从头播放约 3 分 40 秒：2026 周历 53 周 → 六幕 → 终章 | 
+| 入口 | 看完整演出 | 从 2026 的第一周看到 2027 海港烟花 |
+| 入口 | 听回信 | 跳到 01:16，听 JARVIS 讲月背的四十分钟 |
+| 演出中 | 点左上角的章节名 | 暂停，选择另一幕或关掉菜单继续 |
 | 入口 | 直达 2027 终章 | 只播放终章（global 196.14 起，约 24 秒后进入自由模式） |
 | 2026 周历 | 按住「细读这一周」或用空格、回车 | 暂停画面和声音，查看主事件和同周消息。松开继续 |
 | 正片 · 第五幕 | 手指在屏幕上拖动 | 搅动 Navier–Stokes 流体墨烟 |
@@ -103,25 +111,25 @@ npm test               # vitest：6 个文件 / 32 个单元测试
 ### 2026 · 一周一周
 
 - `src/show/year2026.ts` 保留 53 个 ISO 周的原始资料。`weekPortraits.ts` 提供速读标题和详情，`weekSparks.ts` 绘制体育成绩与收尾心焰。自由模式里的周历也用这套文案。
-- W02 的当周事件采用 [NASA 1 月 8 日发布的 Crew-11 提前返航决定](https://www.nasa.gov/blogs/commercialcrew/2026/01/08/nasa-shares-latest-update-on-international-space-station-operations/)。详情把 [Ax-4 的发射](https://www.nasa.gov/blogs/spacestation/2025/06/25/axioms-fourth-private-mission-launches-to-station-aboard-dragon/)标为 2025 年回望。
+- 逐周日期和资料见[年历出处](docs/calendar-sources.md)。第二周有 Crew-11 提前返航的决定和哈勃对 Cloud-9 的观测。旁白里的月背失联时长来自 [NASA 任务日志](https://www.nasa.gov/blogs/missions/2026/04/06/artemis-ii-flight-day-6-crew-wraps-historic-lunar-flyby/)。2027 年 8 月 2 日的日全食见 [NASA 日食预报](https://science.nasa.gov/eclipses/future-eclipses/)，两张火车票是 JARVIS 的想象。
 - W14 和第一幕按 [NASA 绕月任务记录](https://www.nasa.gov/missions/nasa-on-track-for-future-missions-with-initial-artemis-ii-assessments/)区分总航程与离地距离。W29 的比分来自 [FIFA 决赛战报](https://www.fifa.com/en/tournaments/mens/worldcup/canadamexicousa2026/articles/spain-argentina-final-report-highlights)。日全食的最长时长采用 [NASA 路径表](https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2026Aug12Tpath.html)。
 - W47 以 [JPL 的旅行者一号里程碑](https://www.jpl.nasa.gov/news/nasas-voyager-1-makes-history-reaching-one-light-day-from-earth/)为主。数学部分参考 Clay 数学研究所的 [9 月公告](https://www.claymath.org/news/navier-stokes-announcement/)与 [12 月说明](https://www.claymath.org/year_type/2026/)，区分公布证明和后续审阅。零点的屏幕间距为艺术编排。其余新闻沿用原始资料，尚未逐条独立核验。
 - 双时钟：`phase='year'` 使用 0–76.14s 的周历时钟，`phase='main'` 复用旧六幕时钟（10–154s），全局时间 `global = YEAR_DUR + (legacy − 10) = legacy + 66.14`，总时长 220.14s；`TOTAL_DURATION` 与 `CHAPTERS` 驱动 HUD 进度与章节。周历配乐与正片配乐在同一个 AudioContext 中排队，76.14s 处无断点切换。
 
 ### 专属链接是怎么工作的
 
-1. 礼物对象 `{name, blessing, sender, photos[], room}` 用 LZ-String 压缩后写入 URL hash：`#g=...`，**不会经过任何服务器**。
+1. 浏览器用 LZ-String 将礼物压缩到网址的 `#g=...` 片段中。请求网页时，浏览器不会把这个片段发给静态站。
 2. 合照在本地用 canvas 居中裁成方形，按画质阶梯压缩到 ≤ 6.8 KB 的 JPEG data URL；若链接超过 26,000 字符会自动精简照片数量并在界面提示。
 3. 链接长度 ≤ 1150 字符时额外显示二维码；较长（含照片）时提供系统分享 / 一键复制。
 4. 打开链接会：替换入口文案为「致 {name}」→ 终章粒子层用同一套字形采样算法生成名字与祝福 → 照片以带流金边框的圆形徽章进入 3D 星环 → 清水中同步出现倒影。
-5. 房间号 `room` 也写在链接里，因此**同一条链接的两个人天然进入同一个同屏房间**。
+5. 默认生成单人链接。勾选「一起放烟花」才会生成新房间号 `room` 并写进链接。收件人点播放后才会连接公共服务。
 
-> 链接就是全部数据：请像珍惜祝福一样珍惜它，不要发到公开群；它不会过期，也无法被我们查看。
+> 拿到链接的人能读出照片、名字和祝福。只发给信任的人，避免在公开群里转发。
 
 ### AI 烟花导演
 
 - **离线模式（默认、零配置）**：`src/ai/director.ts` 里的「烟花语言」引擎用关键词与情绪特征解析任意中英文句子，再以句子哈希作为随机种子，确定性地生成 `ShellDef`（同一句话 → 同一枚烟花；换一个字 → 换一枚烟花）。支持弹型：牡丹 / 金菊 / 柳雨 / 光环 / 棕榈 / 裂星 / 心焰 / 星芒 / 星旋 / 行星环 / 双螺旋 / 蝶影；支持「慢 / 温柔」「盛大 / 燃」「远方 / 思念」「新年 / 生日 / 求婚 / 浪漫」等节奏与情绪修饰；标题示例：`琥珀柳雨 · 慢版`、`玫瑰心焰 · 盛大`。
-- **大模型模式（可选）**：自由模式 →「AI 导演设置」→ 填入任意 OpenAI 兼容的 `Base URL`、`模型`、`API Key`（例如 `https://api.deepseek.com/v1` + `deepseek-chat`，或 `https://api.openai.com/v1` + 任意可用模型）。请求 14 秒超时，任何网络/解析/校验失败都会静默回退到离线导演；Key 仅保存在本机 `localStorage`。
+- **大模型模式（可选）**：自由模式 →「AI 导演设置」→ 填入任意 OpenAI 兼容的 `Base URL`、`模型`、`API Key`（例如 `https://api.deepseek.com/v1` + `deepseek-chat`，或 `https://api.openai.com/v1` + 任意可用模型）。请求 14 秒超时，任何网络/解析/校验失败都会静默回退到离线导演；密钥保留在页面内存中，刷新后清除。
 - **结构化 VFX**：`ShellDef` 即导演输出的 JSON，`fireBurst()` 是其运行时；`tests/fireworks.test.ts` 验证了 12 种弹型与全部修饰参数的数值安全边界。双人同屏也复用同一结构做同步（`sanitizeRemoteDef` 对远端输入做类型、范围与颜色白名单校验）。
 
 ### 双人同屏与共振
@@ -198,6 +206,7 @@ src/
 npm test
 npm run build -- --outDir "$DEV_ARTIFACT_DIR/dist"
 node scripts/e2e-clock.mjs
+node scripts/e2e-letter.mjs
 LOCAL_DUO=1 node scripts/e2e-gift.mjs
 LOCAL_DUO=1 node scripts/e2e-play.mjs
 node scripts/year-transition.mjs
@@ -221,15 +230,23 @@ node scripts/final-shots.mjs
 
 **已知边界**
 
-- 历史评审在桌面 Chrome（macOS，390×844 视口 + 2x DPR，Metal WebGL）完成；**尚未在真实 iPhone / Android 手机上实测**，也未在微信内置浏览器中实测。Codex 评审基于静帧，自适应分辨率、DPR 上限与低内存档位是为它们准备的，但真机帧率/音频解锁/震动仍需一次真机验收。
-- 音频完全程序化合成，自动化只能确认调度无异常、AudioContext 正常，**无法代替人耳听感验收**；音量平衡（音乐 / 爆点 / 混响）可能仍需按真机扬声器与耳机微调。
+- 历史评审在桌面 Chrome（macOS，390×844 视口 + 2x DPR，Metal WebGL）完成；那一轮未在真机上实测，也未在微信内置浏览器中实测。Codex 评审基于静帧，自适应分辨率、DPR 上限与低内存档位是为它们准备的，但真机帧率/音频解锁/震动仍需一次真机验收。
+- 自动化覆盖声音调度、旁白时长、爆点与削波检测。扬声器和耳机的实际听感需要分别试听。
 - 双人同屏依赖公共 MQTT broker（emqx / hivemq）；若两者都不可达则退化为同设备 BroadcastChannel。生产活动建议替换为自建 WSS MQTT。
 - 含 3 张照片的专属链接约 12–16 KB（微信内复制可能被截断，建议用系统分享或只送 1–2 张照片 / 纯文字）。
 - 静态托管没有短链/云端存储：链接本身就是数据，换域名后旧链接仍指向旧域名页面（页面为静态文件，重新部署到原域即可）。
 
 ---
 
+## 部署与更新
+
+用 Node.js 22.12+ 运行 `npm ci` 和 `npm run build`，只把 `dist/` 部署到 HTTPS 站点根目录。Netlify 的构建配置在 `netlify.toml`。本次通过 CLI 上传已验收的构建，后续发版需另行部署。
+
+首次联网加载完整后，Service Worker 校验并缓存入口、脚本、样式、字体和 20 段旁白。不要让托管平台改写打包后的 HTML。用 `EMBER_BASE=https://epoch-2027.netlify.app node scripts/prod-check.mjs` 验证线上环境。该脚本会清除浏览器 HTTP 缓存，断网后重新打开页面，检查是否能解码旁白并播放。
+
 ## 开源借鉴与致谢
+
+年轮参考 [COBE](https://github.com/shuding/cobe) 把动态图形与可交互标记分开的思路，保留独立的 HTML 字幕与按钮。[three.quarks](https://github.com/Alchemist0823/three.quarks) 的批处理和拖尾适合大量烟花。这个项目已经有 WebGL2 粒子和余辉通道，沿用它们，省下额外引擎的加载开销。
 
 本项目为原创实现（自研 WebGL2 引擎，未直接拷贝第三方代码），在理念与验证过的做法上受益于以下开源作品：
 

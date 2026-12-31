@@ -19,14 +19,17 @@ try {
   const chunks = [];
   await page.exposeFunction('pushPCM', b64 => { chunks.push(Buffer.from(b64, 'base64')); });
   const result = await page.evaluate(async () => {
+    // This isolated document does not get Vite's injected client.
+    await import('/@vite/env');
     const { AudioEngine } = await import('/src/audio/engine.ts');
     const { Director } = await import('/src/show/director.ts');
-    const { TOTAL_DURATION, T, legacyToGlobal, globalToLegacy } = await import('/src/show/timeline.ts');
+    const { LETTER, TOTAL_DURATION, T, legacyToGlobal, globalToLegacy } = await import('/src/show/timeline.ts');
     const rate = 24000;
     const ctx = new OfflineAudioContext(2, Math.ceil((TOTAL_DURATION + 2) * rate), rate);
     const engine = new AudioEngine();
     engine.ctx = ctx;
     engine.buildGraph();
+    await engine.prepareNarration();
     const cues = [];
     let t = 0, freeAt = Infinity;
     const noop = () => {};
@@ -50,6 +53,14 @@ try {
     const director = new Director(stage, transport);
     director.haptic = noop;
     await director.startShow(0);
+    await Promise.resolve();
+    if (engine.recordings.size !== LETTER.length) throw new Error('Incomplete narration');
+    for (const [i, cue] of LETTER.entries()) {
+      const buffer = await engine.recordings.get(i);
+      if (!buffer || buffer.duration < 1 || buffer.duration > cue.until - cue.at + .04) {
+        throw new Error('Check length of line ' + i + ': ' + buffer?.duration);
+      }
+    }
     engine.clearScoreTimer();
     const startupSources = engine.voices.size;
     for (let frame = 1; frame <= Math.ceil(TOTAL_DURATION * 60); frame++) {

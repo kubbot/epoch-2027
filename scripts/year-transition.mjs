@@ -6,7 +6,7 @@ const page = await ctx.newPage();
 const errs = [];
 page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
-await page.goto('http://127.0.0.1:5273/?q=high', { waitUntil: 'load' });
+await page.goto((process.env.EMBER_BASE || 'http://127.0.0.1:5273') + '/?q=high', { waitUntil: 'load' });
 await page.waitForFunction(() => !!window.__ember, { timeout: 30000 });
 const info = await page.evaluate(() => ({ y: window.__ember.director.totalDuration, yearDur: (window.__ember.director.yearCues || []).length }));
 console.log('state', JSON.stringify(await page.evaluate(() => window.__ember.state())));

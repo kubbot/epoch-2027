@@ -1,7 +1,9 @@
-import { LEGACY_ACT1_START, T } from '../show/timeline';
+import { LEGACY_ACT1_START, LETTER, T, legacyToGlobal } from '../show/timeline';
 import { mulberry32 } from '../engine/math';
 import { weekAngle, weekPortraits } from '../show/weekPortraits';
 import { YEAR_DUR, YEAR_INTRO, WEEK_DUR, YEAR_WEEK_START, YEAR_OUTRO_START, YEAR_WEEKS, YEAR_WEEKS_COUNT } from '../show/year2026';
+
+import { letterBytes } from './letter';
 
 export interface SfxOpts { size?: number; pan?: number; pitch?: number; duration?: number; }
 
@@ -11,6 +13,62 @@ export class AudioEngine {
   ctx: AudioContext | null = null;
   muted = false;
   private master!: GainNode;
+  private backing!: GainNode;
+  private speech!: AnalyserNode;
+  private waveform = new Float32Array(512);
+  private recordings = new Map<number, Promise<AudioBuffer | null>>();
+  private generation = 0;
+
+  get voiceLevel(): number {
+    if (!this.speech || !this.scoreActive || this.ctx?.state !== 'running') return 0;
+    this.speech.getFloatTimeDomainData(this.waveform);
+    let energy = 0;
+    for (const sample of this.waveform) energy += sample * sample;
+    return Math.sqrt(energy / this.waveform.length);
+  }
+
+  private recording(index: number) {
+    let pending = this.recordings.get(index);
+    if (!pending) {
+      const ctx = this.ctx!;
+      pending = letterBytes(index).then(bytes => ctx.decodeAudioData(bytes))
+        .catch(() => { this.recordings.delete(index); return null; });
+      this.recordings.set(index, pending);
+    }
+    return pending;
+  }
+
+  // Also used by the offline mixing check before advancing its sample clock.
+  async prepareNarration() {
+    if (!this.ctx) return;
+    await Promise.all(LETTER.map((_, i) => this.recording(i)));
+  }
+
+  private queueLetter(base: number, offset: number) {
+    const ctx = this.ctx!;
+    const generation = this.generation;
+    LETTER.forEach(({ at, until }, index) => {
+      if (until <= offset) return;
+      void this.recording(index).then(buffer => {
+        if (!buffer || generation !== this.generation) return;
+        const onset = base + at;
+        const now = ctx.currentTime;
+        const when = Math.max(now, onset);
+        const skip = when - onset;
+        const duration = Math.min(buffer.duration, until - at) - skip;
+        if (duration < .1) return;
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(this.speech);
+        this.track(source);
+        source.start(when, skip, duration);
+        // A separate gain keeps live music automation independent of narration.
+        const gain = this.backing.gain;
+        gain.setTargetAtTime(.32, Math.max(now, when - .08), .055);
+        gain.setTargetAtTime(1, when + duration - .035, .23);
+      });
+    });
+  }
   private comp!: DynamicsCompressorNode;
   private convolver!: ConvolverNode;
   private wet!: GainNode;
@@ -49,6 +107,11 @@ export class AudioEngine {
     const ctx = this.ctx!;
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : 0.82;
+    this.backing = ctx.createGain();
+    this.backing.connect(this.master);
+    this.speech = ctx.createAnalyser();
+    this.speech.fftSize = this.waveform.length;
+    this.speech.connect(this.master);
     this.comp = ctx.createDynamicsCompressor();
     this.comp.threshold.value = -15;
     this.comp.knee.value = 22;
@@ -86,7 +149,7 @@ export class AudioEngine {
     this.wet = ctx.createGain();
     this.wet.gain.value = 0.42;
     this.convolver.connect(this.wet);
-    this.wet.connect(this.master);
+    this.wet.connect(this.backing);
 
     // SFX noise buffer
     const nlen = Math.floor(rate * 2.0);
@@ -111,7 +174,7 @@ export class AudioEngine {
     const mk = (mix: number): [GainNode, GainNode] => {
       const bus = ctx.createGain();
       bus.gain.value = 1;
-      bus.connect(this.master);
+      bus.connect(this.backing);
       const send = ctx.createGain();
       send.gain.value = mix;
       bus.connect(send);
@@ -167,7 +230,12 @@ export class AudioEngine {
   }
 
   stopAll() {
+    ++this.generation;
     this.scoreActive = false;
+    if (this.ctx) {
+      this.backing.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.backing.gain.setValueAtTime(1, this.ctx.currentTime);
+    }
     this.notes.length = 0;
     this.clearScoreTimer();
     this.popWindow = -1;
@@ -563,6 +631,7 @@ export class AudioEngine {
     this.random = mulberry32(2026);
     this.yearBase = this.ctx.currentTime + lead - offset;
     this.yearEndCtx = this.yearBase + YEAR_DUR;
+    this.queueLetter(this.yearBase, offset);
     this.scheduleYearScore(this.yearBase, offset);
     // legacy Act 1 starts at t=10 exactly at yearEndCtx
     this.showBase = this.yearEndCtx - LEGACY_ACT1_START;
@@ -674,6 +743,7 @@ export class AudioEngine {
     this.scoreActive = true;
     this.random = mulberry32(2026);
     this.showBase = this.ctx.currentTime + lead - offset;
+    this.queueLetter(this.showBase - legacyToGlobal(0), legacyToGlobal(offset));
     this.scheduleScore(this.showBase, offset);
     this.startQueue();
   }
