@@ -129,7 +129,7 @@ export const BLESSING_IDEAS = [
   '愿你眼里有光，心中有海',
   '新年快乐，我很想你',
   '愿你所愿，皆如所愿',
-];
+] as const;
 
 export const NAME_SUGGESTIONS = ['新年快乐', '万事顺遂', '平安喜乐', '得偿所愿', '岁岁欢愉'];
 

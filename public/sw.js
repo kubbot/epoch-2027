@@ -32,13 +32,17 @@ self.addEventListener('fetch', event => {
     // Always ask for the latest document online. Never replace the installed
     // page with a query-specific response, a redirect or an error page.
     url.search = url.hash = '';
-    if (url.href !== home && url.href !== home + 'index.html') return;
+    if (url.href === home + 'index.html') url.href = home;
+    for (const lang of ['en', 'ja']) {
+      if (url.href === home + lang || url.href === home + lang + '/') url.href = home + lang + '.html';
+    }
+    if (!shell.has(url.href)) return;
     event.respondWith((async () => {
       try {
         const response = await fetch(req, { cache: 'no-cache' });
         if (response.status < 500) return response;
       } catch { /* offline */ }
-      return (await caches.match(home, { cacheName })) || Response.error();
+      return (await caches.match(url.href, { cacheName, ignoreVary: true })) || Response.error();
     })());
   } else if (shell.has(url.href) && url.href !== home) {
     // Precache uses same-origin mode. Module and font loads can send an

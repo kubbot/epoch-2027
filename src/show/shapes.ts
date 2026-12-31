@@ -1,3 +1,4 @@
+import { tr } from '../i18n/ui';
 import { mulberry32 } from '../engine/math';
 
 export const SHAPE_SIZE = 256;
@@ -237,12 +238,12 @@ export function buildShapeLayers(): Float32Array[] {
   }, N, 109));
 
   // 9 name placeholder
-  layers.push(textToWorld('新年快乐', {
+  layers.push(textToWorld(tr('新年快乐'), {
     family: '"Songti SC", STSong, "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", serif', weight: 600, cx: 0, cy: 3.04, maxW: 2.7, maxH: 0.48, depth: 0.04,
   }, N, 110));
 
   // 10 blessing placeholder
-  layers.push(textToWorld('愿我们，还能一起看烟花', {
+  layers.push(textToWorld(tr('愿我们，还能一起看烟花'), {
     family: '"Songti SC", STSong, "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", serif', weight: 500, cx: 0, cy: 2.49, maxW: 3.28, maxH: 0.25, depth: 0.03,
   }, N, 111));
 

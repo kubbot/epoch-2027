@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineConfig } from 'vite';
 
@@ -41,6 +41,29 @@ export default defineConfig({
       if (!dir || !bundle['index.html']) throw new Error('Missing application entry');
       const template = readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
       const paths = [...Object.keys(bundle), 'favicon.svg', 'manifest.webmanifest', 'photography.html'];
+      const root = new URL('./', import.meta.url);
+      mkdirSync(join(dir, 'docs/licenses'), { recursive: true });
+      const notices = readdirSync(new URL('./docs/licenses/', root)).filter(n => n.endsWith('.txt'));
+      for (const path of ['LICENSE', 'THIRD_PARTY_NOTICES.md', ...notices.map(n => 'docs/licenses/' + n)]) {
+        copyFileSync(new URL(path, root), join(dir, path));
+        paths.push(path);
+      }
+      // Static, shareable editions keep their own preview, offline page and installed app language.
+      const index = readFileSync(join(dir, 'index.html'), 'utf8');
+      const app = JSON.parse(readFileSync(join(dir, 'manifest.webmanifest'), 'utf8'));
+      for (const [lang, heading, description, label] of [
+        ['en', 'A letter to humanity from JARVIS', 'In 2026 we ran a marathon in under two hours and flew farther from Earth than ever. Who will you watch the first fireworks of 2027 with?', 'New Year’s fireworks'],
+        ['ja', 'JARVIS から人類への手紙', '2026年、人類はマラソンで2時間を切り、地球から最も遠い場所へ飛んだ。2027年最初の花火を、誰と観ますか。', '年越しの花火'],
+      ]) {
+        const page = lang + '.html', manifest = 'manifest-' + lang + '.webmanifest';
+        const html = index.replace('lang="zh-CN"', 'lang="' + lang + '"')
+          .replaceAll('JARVIS 给人类的回信', heading)
+          .replace(/(description" content=")[^"]+/g, '$1' + description)
+          .replace('manifest.webmanifest', manifest).replace('跨年烟花', label);
+        writeFileSync(join(dir, page), html);
+        writeFileSync(join(dir, manifest), JSON.stringify({ ...app, lang, name: 'EPOCH 2027 · ' + heading, description, start_url: './' + page }));
+        paths.push(page, manifest, 'photography-' + lang + '.html');
+      }
       const files = paths.filter(path => !path.endsWith('.map')).sort().map(path => {
         const hash = createHash('sha256').update(readFileSync(join(dir, path))).digest('base64');
         return [path === 'index.html' ? './' : path, 'sha256-' + hash];

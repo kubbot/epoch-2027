@@ -1794,7 +1794,7 @@ export class Director {
         if (t >= 137.8) {
           formations.push(mkForm({
             layerA: SHAPE_INDEX.dust, layerB: this.nameLayer, mix: ap, mixSpread: 0.34,
-            breath: 0.006, spread: 0.02 + 0.55 * (1 - ap), sizeScale: 0.98,
+            breath: 0.002, spread: 0.005 + 0.55 * (1 - ap), sizeScale: 0.79,
             bright: 0.58 * smoothstep(137.9, 138.6, t) * (1 - duckSub), colA: [1.0, 0.83, 0.58], colB: [1.0, 0.86, 0.68],
             twinkle: 0.24, glintFrac: 0.04, swirl: 1.1 * (1 - ap),
           }));
@@ -1806,8 +1806,8 @@ export class Director {
         if (t >= 139.6) {
           formations.push(mkForm({
             layerA: SHAPE_INDEX.dust, layerB: this.blessingLayer, mix: ap, mixSpread: 0.32,
-            breath: 0.005, spread: 0.02 + 0.5 * (1 - ap), sizeScale: 0.86,
-            bright: 0.6 * smoothstep(139.8, 140.4, t) * (1 - duckSub), colA: [1.0, 0.86, 0.66], colB: [1.0, 0.92, 0.82],
+            breath: 0.001, spread: 0.0015 + 0.5 * (1 - ap), sizeScale: 0.64,
+            bright: 0.39 * smoothstep(139.8, 140.4, t) * (1 - duckSub), colA: [1.0, 0.86, 0.66], colB: [1.0, 0.92, 0.82],
             twinkle: 0.22, glintFrac: 0.03, swirl: 1.0 * (1 - ap),
           }));
         }

@@ -1,6 +1,6 @@
 import { MONTH_SPAN, YEAR_INTRO, YEAR_OUTRO_START } from './timeline';
 
-export type Place = 'kowloon'|'tokyo'|'hk-gold'|'hk-bloom'|'hk-red'|'london'|'sydney'|'singapore'|'fuji'|'victoria'|'ladder'|'ridge';
+export type Place = 'tokyo'|'hk-gold'|'hk-bloom'|'hk-red'|'london'|'sydney'|'singapore'|'fuji'|'victoria'|'ladder'|'ridge';
 type Camera = [number, number, number]; // focal point in the original, optical zoom
 type Lens = [Place, Camera, Camera, number, number, number]; // horizon, live emission, subject
 export interface View {
@@ -12,7 +12,6 @@ export interface View {
   kind: number;
   travel: number;
 }
-const kowloon: Lens = ['kowloon',[.52,.502,1.05],[.47,.54,1.18],.721,.91,0];
 const tokyo: Lens = ['tokyo',[.48,.45,1.12],[.51,.5,1.02],1.1,.54,0];
 const harbour: Lens = ['victoria',[.52,.57,1.14],[.48,.5,1.01],.888,1,1];
 const lake: Lens = ['fuji',[.51,.48,1.01],[.57,.56,1.14],.736,1,1];
@@ -40,12 +39,12 @@ function view(lens: Lens, progress: number, opacity: number, reverse=false): Vie
 
 // Each cut has a short interval of open, moving sky. The summit is a cut on
 // movement between two actual views along the southeast approach.
-const months: Lens[] = [harbour,tokyo,lake,london,approach,bay,bloom,lake,red,sydney,kowloon,gold];
+const months: Lens[] = [harbour,tokyo,lake,london,approach,bay,bloom,lake,red,sydney,bay,gold];
 export const CLIMB = YEAR_INTRO + 4*MONTH_SPAN;
 export function locationAt(g: number, time = 0, wide = false): View | null {
   if (g < 0) {
-    const opening = view(wide ? gold : kowloon,.5-.48*Math.cos(.245*time),1);
-    opening.live = 0;
+    const opening = view(gold, .5 - (wide ? .42 : .26)*Math.cos(.185*time), 1);
+    opening.live = -1; // the title has its own silent firework cue
     return opening;
   }
   if (g < YEAR_INTRO) return view(gold, g/YEAR_INTRO, (YEAR_INTRO-g)/.45);
@@ -71,6 +70,6 @@ export function locationAt(g: number, time = 0, wide = false): View | null {
 const interludes: [number,number,Lens,boolean?][] = [
   [93.7,101.5,harbour], [101.5,108.4,sydney,true], [115.6,124.45,tokyo,true],
   [132.8,141.75,lake], [157.5,163.9,bay,true], [163.9,170.75,harbour,true],
-  [177.5,185.3,kowloon,true], [185.3,193.4,lake,true],
+  [177.5,185.3,red,true], [185.3,193.4,lake,true],
   [196.45,202.5,harbour], [211.8,216.25,bloom], [216.25,220.07,gold,true],
 ];

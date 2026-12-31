@@ -1,9 +1,11 @@
-import { MONTHS } from '../show/months';
-import { CAPTIONS, MONTH_SPAN, T, CHAPTERS, TOTAL_DURATION, legacyToGlobal, type CaptionCue } from '../show/timeline';
+import { credits, editionUrl, giftBase, languages, locale, type Locale } from '../i18n/locale';
+import { tr } from '../i18n/ui';
+import { showCopy } from '../i18n/show';
+import { MONTH_SPAN, T, CHAPTERS, TOTAL_DURATION, legacyToGlobal, type CaptionCue } from '../show/timeline';
 import {
-  YEAR_WEEKS, YEAR_CATS, YEAR_DUR, YEAR_INTRO, YEAR_OUTRO_START, YEAR_MONTH_LABELS,
+  YEAR_WEEKS, YEAR_CATS, YEAR_DUR, YEAR_INTRO, YEAR_OUTRO_START,
 } from '../show/year2026';
-import { weekPortraits } from '../show/weekPortraits';
+import { weeklyCopy } from '../i18n/weeks';
 import type { Director } from '../show/director';
 import type { AIResult } from '../ai/director';
 import { loadLLMConfig, saveLLMConfig } from '../ai/director';
@@ -11,6 +13,9 @@ import {
   BLESSING_IDEAS, type GiftData, buildGiftLink, compressPhoto, copyText, genRoomId, nativeShare, canNativeShare,
 } from '../social/gift';
 import qrcode from 'qrcode-generator';
+
+const edition = showCopy(locale);
+const { months: MONTHS, captions: CAPTIONS } = edition;
 
 export interface UIHandlers {
   onStart: (startAt: number) => void;
@@ -26,11 +31,11 @@ const ICON_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const CHIP_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg>';
 
 const SUGGESTIONS = [
-  '金色柳雨，落得慢一点',
-  '玫瑰色的心，送给想念的人',
-  '冰蓝双螺旋，像极了我们',
-  '盛大一点，把整片夜空点燃',
-  '远方的人，也能看见吗',
+  tr('金色柳雨，落得慢一点'),
+  tr('玫瑰色的心，送给想念的人'),
+  tr('冰蓝双螺旋，像极了我们'),
+  tr('盛大一点，把整片夜空点燃'),
+  tr('远方的人，也能看见吗'),
 ];
 
 export class UI {
@@ -76,62 +81,71 @@ export class UI {
   private mount() {
     this.root.innerHTML = `
     <div id="entry" class="entry">
-      <header class="entry-top">
-        <div class="wordmark">EPOCH <span>2027</span></div>
-        <button class="icon-btn" id="entry-sound" aria-label="开启或关闭声音">${ICON_ON}</button>
-      </header>
+      <button id="entry-more" aria-haspopup="dialog" aria-label="${tr('开场选项')}">
+        <svg viewBox="0 0 26 10" aria-hidden="true" fill="currentColor">
+          <circle cx="4" cy="5" r="1.5"/><circle cx="13" cy="5" r="1.5"/><circle cx="22" cy="5" r="1.5"/>
+        </svg>
+      </button>
       <div class="entry-body">
-        <div class="entry-overline" id="entry-overline">2026 → 2027 · 跨年烟花剧场</div>
+        <div class="entry-overline" id="entry-overline">EPOCH</div>
         <h1 class="entry-title" id="entry-title"></h1>
         <p class="entry-sub" id="entry-sub"></p>
         <div class="entry-quote" id="entry-quote" hidden></div>
         <span class="entry-from" id="entry-from" hidden></span>
       </div>
       <div class="entry-cta">
-        <button class="btn-primary" id="btn-start"><span>看完整演出</span><small>03:40</small></button>
-        <div class="entry-shortcuts">
-          <button class="btn-text" id="btn-letter">听回信</button><i></i>
-        <button class="btn-text" id="btn-finale">直达 2027 <span>→</span></button></div>
+        <button id="btn-start">
+          <span class="play-mark"><svg viewBox="0 0 26 26" aria-hidden="true"><path fill="currentColor" d="M7 5.5Q7 3.5 9 4.6L22 12Q23.7 13 22 14L9 21.4Q7 22.5 7 20.5Z"/></svg></span>
+          <span>${tr('看烟花')}</span>
+        </button>
       </div>
-      <footer class="entry-foot">
-        <button class="foot-link" id="btn-customize">给一个人放烟花</button>
-      </footer>
+      <dialog id="entry-options" aria-label="${tr('开场选项')}">
+        <header><span>EPOCH 2027</span><small>03:40</small>
+          <button class="icon-btn" id="entry-sound" aria-label="${tr('开启或关闭声音')}">${ICON_ON}</button>
+          <button class="icon-btn" id="options-close" aria-label="${tr('关闭')}" autofocus>✕</button>
+        </header>
+        <nav class="languages"></nav>
+        <button class="choice" id="btn-letter">${tr('听回信')}</button>
+        <button class="choice" id="btn-finale">${tr('直达 2027')}</button>
+        <button class="choice" id="btn-customize">${tr('给一个人放烟花')}</button>
+        <footer><a href="${credits}" target="_blank" rel="noopener">${tr('摄影与创作人员 ↗')}</a>
+        <a href="https://github.com/kubbot/epoch-2027" target="_blank" rel="noopener noreferrer">GitHub ↗</a></footer>
+      </dialog>
     </div>
-
     <div id="hud" class="hud" hidden>
       <div class="hud-top">
-        <button id="chapters-open" aria-haspopup="dialog" aria-label="选择章节">
+        <button id="chapters-open" aria-haspopup="dialog" aria-label="${tr('选择章节')}">
           <span class="signal" aria-hidden="true"><i></i></span>
           <span class="hud-brand">JARVIS</span><span id="chapter-title"></span><span class="chevron" aria-hidden="true"></span>
         </button>
         <div class="hud-actions">
-          <button class="icon-btn" id="hud-replay" aria-label="重播整场"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
-          <button class="icon-btn" id="hud-sound" aria-label="开启或关闭声音">${ICON_ON}</button>
+          <button class="icon-btn" id="hud-replay" aria-label="${tr('重播整场')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg></button>
+          <button class="icon-btn" id="hud-sound" aria-label="${tr('开启或关闭声音')}">${ICON_ON}</button>
         </div>
       </div>
       <div class="hud-progress"><div class="hud-bar" id="hud-bar"></div><div class="hud-ticks" id="hud-ticks"></div></div>
-      <div class="duo-chip" id="duo-chip" hidden><i></i><span>TA 同屏在线</span></div>
+      <div class="duo-chip" id="duo-chip" hidden><i></i><span>${tr('TA 同屏在线')}</span></div>
     </div>
 
-    <dialog id="chapters" aria-label="选择章节">
-      <header><span>JARVIS <i>／</i> CUBXXW</span><button id="chapters-close" class="icon-btn" aria-label="继续播放">✕</button></header>
-      <h2>给人类的回信</h2>
-      <nav id="chapter-list" aria-label="从这一幕开始"></nav>
-      <button id="play-free">去海港放烟花 <span>↗</span></button>
-      <a href="./photography.html" id="photo-credits" target="_blank" rel="noopener">摄影与创作人员 ↗</a>
+    <dialog id="chapters" aria-label="${tr('选择章节')}">
+      <header><span>JARVIS <i>／</i> CUBXXW</span><button id="chapters-close" class="icon-btn" aria-label="${tr('继续播放')}">✕</button></header>
+      <h2>${tr('给人类的回信')}</h2>
+      <nav id="chapter-list" aria-label="${tr('从这一幕开始')}"></nav>
+      <button id="play-free">${tr('去海港放烟花')} <span>↗</span></button>
+      <a href="${credits}" id="photo-credits" target="_blank" rel="noopener">${tr('摄影与创作人员 ↗')}</a>
     </dialog>
     <div id="captions" class="captions" aria-live="polite"></div>
 
     <div id="charge" class="charge" hidden>
       <svg viewBox="0 0 100 100"><circle class="charge-bg" cx="50" cy="50" r="42"/><circle class="charge-arc" id="charge-arc" cx="50" cy="50" r="42"/></svg>
-      <div class="charge-label" id="charge-label">按住蓄力</div>
+      <div class="charge-label" id="charge-label">${tr('按住蓄力')}</div>
     </div>
 
     <div id="freeui" class="freeui" hidden>
-      <div class="duo-chip free" id="duo-chip-free" hidden><i></i><span>TA 同屏在线</span></div>
-      <div class="free-hint" id="free-hint">轻触夜空 · 放一枚烟花 · 长按蓄力</div>
+      <div class="duo-chip free" id="duo-chip-free" hidden><i></i><span>${tr('TA 同屏在线')}</span></div>
+      <div class="free-hint" id="free-hint">${tr('轻触夜空 · 放一枚烟花 · 长按蓄力')}</div>
       <div class="ai-card" id="ai-card" hidden>
-        <div class="ai-card-tag" id="ai-card-tag">AI 烟花导演</div>
+        <div class="ai-card-tag" id="ai-card-tag">${tr('AI 烟花导演')}</div>
         <div class="ai-card-title" id="ai-card-title"></div>
         <div class="ai-card-note" id="ai-card-note"></div>
         <div class="ai-card-chips" id="ai-card-chips"></div>
@@ -139,71 +153,71 @@ export class UI {
       <div class="free-bottom">
         <div class="ai-suggest hidden" id="ai-suggest"></div>
         <form class="ai-bar" id="ai-form" autocomplete="off">
-          <input id="ai-input" type="text" maxlength="60" placeholder="写一句你的 2027，我来放烟花" enterkeyhint="send" aria-label="AI 烟花导演输入" />
-          <button type="button" class="ai-gear" id="btn-ai-settings" aria-label="AI 导演设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
-          <button type="submit" class="ai-send" aria-label="编排烟花">↑</button>
+          <input id="ai-input" type="text" maxlength="60" placeholder="${tr('写一句你的 2027，我来放烟花')}" enterkeyhint="send" aria-label="${tr('AI 烟花导演输入')}" />
+          <button type="button" class="ai-gear" id="btn-ai-settings" aria-label="${tr('AI 导演设置')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+          <button type="submit" class="ai-send" aria-label="${tr('编排烟花')}">↑</button>
         </form>
         <div class="free-row">
-          <button class="mini-btn" id="btn-gift-open">${CHIP_ICON} 定制 · 同屏</button>
-          <button class="mini-btn" id="btn-year-list">2026 周历</button>
+          <button class="mini-btn" id="btn-gift-open">${CHIP_ICON} ${tr('定制 · 同屏')}</button>
+          <button class="mini-btn" id="btn-year-list">${tr('2026 周历')}</button>
         </div>
       </div>
     </div>
 
     <div id="sheet" class="sheet-wrap" hidden>
       <div class="sheet-backdrop" data-close></div>
-      <section class="sheet" role="dialog" aria-modal="true" aria-label="定制专属烟花">
+      <section class="sheet" role="dialog" aria-modal="true" aria-label="${tr('定制专属烟花')}">
         <div class="sheet-grip"></div>
         <header class="sheet-head">
-          <div><div class="sheet-overline">A FIREWORK FOR YOU</div><h2>把这场烟花，送给重要的人</h2></div>
-          <button class="icon-btn" data-close aria-label="关闭">✕</button>
+          <div><div class="sheet-overline">A FIREWORK FOR YOU</div><h2>${tr('把这场烟花，送给重要的人')}</h2></div>
+          <button class="icon-btn" data-close aria-label="${tr('关闭')}">✕</button>
         </header>
         <div class="sheet-body" id="gift-form">
-          <label class="field"><span>TA 的名字 <em>会化作终章的粒子文字</em></span><input id="g-name" type="text" maxlength="12" placeholder="例如：小满" /></label>
-          <div class="field"><span>祝福语 <em>最多 40 字</em></span>
-            <textarea id="g-blessing" maxlength="40" rows="2" placeholder="愿新岁，光向你而来"></textarea>
+          <label class="field"><span>${tr('TA 的名字')} <em>${tr('会化作终章的粒子文字')}</em></span><input id="g-name" type="text" maxlength="12" placeholder="${tr('例如：小满')}" /></label>
+          <div class="field"><span>${tr('祝福语')} <em>${tr('最多 40 字')}</em></span>
+            <textarea id="g-blessing" maxlength="40" rows="2" placeholder="${tr('愿新岁，光向你而来')}"></textarea>
             <div class="idea-chips" id="blessing-ideas"></div>
           </div>
-          <label class="field"><span>署名 <em>选填</em></span><input id="g-sender" type="text" maxlength="12" placeholder="例如：永远爱你的我" /></label>
-          <div class="field"><span>合照 <em>最多 3 张 · 会嵌进 3D 星环（仅编码在链接中）</em></span>
+          <label class="field"><span>${tr('署名')} <em>${tr('选填')}</em></span><input id="g-sender" type="text" maxlength="12" placeholder="${tr('例如：永远爱你的我')}" /></label>
+          <div class="field"><span>${tr('合照')} <em>${tr('最多 3 张 · 会嵌进 3D 星环（仅编码在链接中）')}</em></span>
             <div class="photo-slots" id="photo-slots"></div>
             <input id="g-photo-input" type="file" accept="image/*" hidden />
           </div>
-          <label class="duo-choice"><input id="g-duo" type="checkbox" />一起放烟花</label>
-          <div class="sheet-note">拿到链接的人都能看到名字、祝福和照片，请只发给信任的人。勾选同屏后，双方通过公共服务匿名同步烟花和蓄力动作。</div>
-          <button class="btn-primary wide" id="btn-generate"><span>生成专属链接</span></button>
+          <label class="duo-choice"><input id="g-duo" type="checkbox" />${tr('一起放烟花')}</label>
+          <div class="sheet-note">${tr('拿到链接的人都能看到名字、祝福和照片，请只发给信任的人。勾选同屏后，双方通过公共服务匿名同步烟花和蓄力动作。')}</div>
+          <button class="btn-primary wide" id="btn-generate"><span>${tr('生成专属链接')}</span></button>
         </div>
         <div class="sheet-body" id="gift-result" hidden>
-          <div class="result-title">专属链接已生成</div>
-          <div class="result-sub">请把链接只发给你希望看到这场烟花的人。</div>
+          <div class="result-title">${tr('专属链接已生成')}</div>
+          <div class="result-sub">${tr('请把链接只发给你希望看到这场烟花的人。')}</div>
           <div class="link-box" id="link-box" tabindex="0"></div>
           <div class="link-meta" id="link-meta"></div>
           <div class="qr-wrap" id="qr-wrap" hidden></div>
           <div class="result-actions">
-            <button class="btn-primary" id="btn-copy"><span>复制链接</span></button>
-            <button class="btn-ghost" id="btn-share">系统分享</button>
+            <button class="btn-primary" id="btn-copy"><span>${tr('复制链接')}</span></button>
+            <button class="btn-ghost" id="btn-share">${tr('系统分享')}</button>
           </div>
-          <button class="btn-text" id="btn-preview">先预览 TA 的专属终章 <span>→</span></button>
+          <button class="btn-text" id="btn-preview">${tr('先预览 TA 的专属终章')} <span>→</span></button>
         </div>
       </section>
     </div>
 
     <div id="ai-sheet" class="sheet-wrap" hidden>
       <div class="sheet-backdrop" data-ai-close></div>
-      <section class="sheet" role="dialog" aria-modal="true" aria-label="AI 导演设置">
+      <section class="sheet" role="dialog" aria-modal="true" aria-label="${tr('AI 导演设置')}">
         <div class="sheet-grip"></div>
         <header class="sheet-head">
-          <div><div class="sheet-overline">AI DIRECTOR</div><h2>大模型增强（可选）</h2></div>
-          <button class="icon-btn" data-ai-close aria-label="关闭">✕</button>
+          <div><div class="sheet-overline">AI DIRECTOR</div><h2>${tr('大模型增强（可选）')}</h2></div>
+          <button class="icon-btn" data-ai-close aria-label="${tr('关闭')}">✕</button>
         </header>
         <div class="sheet-body">
-          <div class="sheet-note">默认在本机编排烟花。启用后，你写下的祝福和密钥会发往下方接口，请使用可信的服务。刷新后自动恢复离线模式。</div>
-          <label class="field"><span>接口地址 <em>例如 https://api.deepseek.com/v1</em></span><input id="llm-url" type="text" inputmode="url" placeholder="https://api.openai.com/v1" /></label>
-          <label class="field"><span>模型 <em>例如 deepseek-chat / gpt-4o-mini</em></span><input id="llm-model" type="text" placeholder="模型名称" /></label>
-          <label class="field"><span>API Key <em>仅本次打开有效</em></span><input id="llm-key" type="password" placeholder="sk-…" autocomplete="off" /></label>
+          <div class="sheet-note">${tr('默认在本机编排烟花。启用后，你写下的祝福和密钥会发往下方接口，请使用可信的服务。刷新后自动恢复离线模式。')}</div>
+          <label class="field"><span>${tr('接口地址')} <em>${tr('例如 https://api.deepseek.com/v1')}</em></span><input id="llm-url" type="text" inputmode="url" placeholder="https://api.openai.com/v1" /></label>
+          <label class="field"><span>${tr('模型')} <em>${tr('例如 deepseek-chat / gpt-4o-mini')}</em></span><input id="llm-model" type="text" placeholder="${tr('模型名称')}" /></label>
+          <label class="field"><span>API Key <em>${tr('仅本次打开有效')}</em></span><input id="llm-key" type="password" placeholder="sk-…" autocomplete="off" /></label>
           <div class="result-actions">
-            <button class="btn-primary" id="btn-llm-save" style="flex:1"><span>保存</span></button>
-            <button class="btn-ghost" id="btn-llm-clear">清除</button>
+            <button class="btn-primary" id="btn-llm-save" style="flex:1"><span>${tr('保存')}</span></button>
+            <button class="btn-ghost" id="btn-llm-clear">${tr('清除')}</button>
           </div>
         </div>
       </section>
@@ -211,8 +225,8 @@ export class UI {
 
     <div id="yearui" class="yearui" hidden>
       <div class="year-head" id="year-head">
-        <div class="year-count">2026</div>
-        <div class="year-title">这一年，我们飞得比以往更远。</div>
+        <div class="year-count">2026<small> / </small>27</div>
+        <div class="year-title">${edition.opening}</div>
         <div class="year-sub">JARVIS　 /　 CUBXXW</div>
       </div>
       <div class="year-card" id="year-card" hidden>
@@ -229,25 +243,25 @@ export class UI {
         </div>
         <button class="yc-read" id="yc-read" aria-pressed="false">
           <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="7"/><path d="M6.2 5v6M9.8 5v6" stroke-width="1.4"/></svg>
-          <span>按住看本月另一件事</span><span>松开继续</span>
+          <span>${tr('按住看本月另一件事')}</span><span>${tr('松开继续')}</span>
         </button>
       </div>
       <div class="year-outro" id="year-outro" hidden>
-        <div class="yo-overline">04.06 <span>月球背面</span></div>
-        <div class="yo-title">四个人，看着地球落到月亮背后。</div>
-        <div class="yo-sub">JARVIS   /   给人类的回信</div>
+        <div class="yo-overline">04.06 <span>${edition.behind}</span></div>
+        <div class="yo-title">${edition.outro}</div>
+        <div class="yo-sub">${edition.byline}</div>
       </div>
     </div>
 
     <div id="year-sheet" class="sheet-wrap" hidden>
       <div class="sheet-backdrop" data-year-close></div>
-      <section class="sheet" role="dialog" aria-modal="true" aria-label="2026 周历">
+      <section class="sheet" role="dialog" aria-modal="true" aria-label="${tr('2026 周历')}">
         <div class="sheet-grip"></div>
         <header class="sheet-head">
-          <div><div class="sheet-overline">2026 · WEEK BY WEEK</div><h2>五十三周，人类共同走过的一年</h2></div>
-          <button class="icon-btn" data-year-close aria-label="关闭">✕</button>
+          <div><div class="sheet-overline">2026 · WEEK BY WEEK</div><h2>${tr('五十三周，人类共同走过的一年')}</h2></div>
+          <button class="icon-btn" data-year-close aria-label="${tr('关闭')}">✕</button>
         </header>
-        <div class="sheet-body"><div class="sheet-note">按 ISO 周历回看 2026。每周留下一束光。<a class="source-link" href="https://github.com/kubbot/epoch-2027/blob/main/docs/calendar-sources.md" target="_blank" rel="noopener noreferrer">查看来源 ↗</a></div><div class="ylist" id="year-list"></div></div>
+        <div class="sheet-body"><div class="sheet-note">${tr('按 ISO 周历回看 2026。每周留下一束光。')}<a class="source-link" href="https://github.com/kubbot/epoch-2027/blob/main/docs/calendar-sources.md" target="_blank" rel="noopener noreferrer">${tr('查看来源 ↗')}</a></div><div class="ylist" id="year-list"></div></div>
       </section>
     </div>
 
@@ -290,7 +304,8 @@ export class UI {
     }
     // blessing ideas
     const ideas = $('blessing-ideas');
-    for (const idea of BLESSING_IDEAS) {
+    for (const key of BLESSING_IDEAS) {
+      const idea = tr(key);
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = idea;
       b.addEventListener('click', () => { $<HTMLTextAreaElement>('g-blessing').value = idea; });
@@ -302,20 +317,47 @@ export class UI {
     $('entry-sound').addEventListener('click', (e) => { e.stopPropagation(); toggleSound(); });
     $('hud-sound').addEventListener('click', (e) => { e.stopPropagation(); toggleSound(); });
 
+    const options = $<HTMLDialogElement>('entry-options');
+    const choices = options.querySelector('nav')!;
+    for (const id of Object.keys(languages) as Locale[]) {
+      const link = document.createElement('a');
+      link.textContent = languages[id];
+      link.lang = id;
+      link.href = editionUrl(id);
+      if (id === locale) link.setAttribute('aria-current', 'page');
+      choices.append(link);
+    }
+    $('entry-more').onclick = () => options.showModal();
+    $('options-close').onclick = () => options.close();
+    options.onclick = (e) => {
+      if (e.target === options && !options.matches(':hover')) options.close();
+    };
+    // Hide controls, never the film. Pointer or keyboard activity brings them back.
+    let timer = 0;
+    const reveal = () => {
+      this.hud.classList.remove('quiet');
+      clearTimeout(timer);
+      timer = window.setTimeout(() => this.hud.classList.add('quiet'), 2750);
+    };
+    for (const event of ['pointerdown','pointermove','keydown','focusin']) {
+      window.addEventListener(event, reveal, { passive: true });
+    }
+    reveal();
+
     // entry actions
     $('btn-start').addEventListener('click', () => this.handleStart(0));
-    $('btn-finale').addEventListener('click', () => this.handleStart(legacyToGlobal(T.finale)));
-    $('btn-letter').addEventListener('click', () => this.handleStart(YEAR_DUR));
+    $('btn-finale').addEventListener('click', () => { options.close(); this.handleStart(legacyToGlobal(T.finale)); });
+    $('btn-letter').addEventListener('click', () => { options.close(); this.handleStart(YEAR_DUR); });
     this.chapters = $<HTMLDialogElement>('chapters');
     const select = (at: number) => { this.chapterPending = at; this.chapters.close(); };
-    CHAPTERS.forEach(({ start, label }, i) => {
+    CHAPTERS.forEach(({ start }, i) => {
       const button = document.createElement('button');
       const time = document.createElement('time');
       time.textContent = String(Math.floor(start / 60)).padStart(2, '0') + ':' + String(Math.floor(start % 60)).padStart(2, '0');
-      button.append(time, label);
+      button.append(time, edition.chapters[i]);
       if (i === 1 || i === 5) {
         const note = document.createElement('small');
-        note.textContent = i === 1 ? '回信开始' : '畅想 2027';
+        note.textContent = i === 1 ? tr('回信开始') : tr('畅想 2027');
         button.append(note);
       }
       button.onclick = () => select(start);
@@ -336,7 +378,7 @@ export class UI {
       else if (!document.hidden) this.playingDirector?.resume();
       this.chapterPending = null;
     };
-    $('btn-customize').addEventListener('click', () => this.openGiftSheet());
+    $('btn-customize').addEventListener('click', () => { options.close(); this.openGiftSheet(); });
 
     // AI form
     const form = $<HTMLFormElement>('ai-form');
@@ -365,7 +407,7 @@ export class UI {
       const f = photoInput.files && photoInput.files[0];
       photoInput.value = '';
       if (!f) return;
-      if (this.formPhotos.length >= 3) { this.toast('最多 3 张合照'); return; }
+      if (this.formPhotos.length >= 3) { this.toast(tr('最多 3 张合照')); return; }
       const generate = $<HTMLButtonElement>('btn-generate');
       const session = this.photoSession;
       generate.disabled = photoInput.disabled = true;
@@ -373,7 +415,7 @@ export class UI {
         if (session !== this.photoSession) return;
         this.formPhotos.push(url);
         this.renderPhotoSlots();
-      }).catch(() => this.toast('照片读取失败，换一张试试')).finally(() => {
+      }).catch(() => this.toast(tr('照片读取失败，换一张试试'))).finally(() => {
         if (session === this.photoSession) generate.disabled = photoInput.disabled = false;
       });
     });
@@ -387,9 +429,9 @@ export class UI {
       const baseUrl = $<HTMLInputElement>('llm-url').value.trim();
       const model = $<HTMLInputElement>('llm-model').value.trim();
       const apiKey = $<HTMLInputElement>('llm-key').value.trim();
-      if (!baseUrl || !model) { saveLLMConfig(null); this.toast('已清空，将使用离线 AI 导演'); this.closeAISheet(); return; }
+      if (!baseUrl || !model) { saveLLMConfig(null); this.toast(tr('已清空，将使用离线 AI 导演')); this.closeAISheet(); return; }
       saveLLMConfig({ baseUrl, model, apiKey });
-      this.toast('本次打开期间使用在线导演');
+      this.toast(tr('本次打开期间使用在线导演'));
       this.closeAISheet();
     });
     $('btn-llm-clear').addEventListener('click', () => {
@@ -397,7 +439,7 @@ export class UI {
       ($<HTMLInputElement>('llm-url')).value = '';
       ($<HTMLInputElement>('llm-model')).value = '';
       ($<HTMLInputElement>('llm-key')).value = '';
-      this.toast('已清除大模型设置');
+      this.toast(tr('已清除大模型设置'));
     });
   }
 
@@ -411,40 +453,40 @@ export class UI {
     this.entry.classList.toggle('gift', hasGift && isGift);
     title.replaceChildren();
     if (hasGift && isGift) {
-      over.textContent = gift!.room ? '同屏烟花 · 播放时匿名连接公共服务' : '2026 → 2027 · 给你的烟花';
+      over.textContent = gift!.room ? tr('同屏烟花 · 播放时匿名连接公共服务') : tr('2026 → 2027 · 给你的烟花');
       if (gift!.name) {
         const to = document.createElement('div'); to.className = 'entry-to';
-        to.appendChild(document.createTextNode('致 '));
+        to.appendChild(document.createTextNode(tr('致 ')));
         const span = document.createElement('span'); span.className = 'nm'; span.textContent = gift!.name;
         to.appendChild(span);
         title.appendChild(to);
         const msg = document.createElement('div'); msg.className = 'entry-message';
-        msg.appendChild(document.createTextNode('有人把 2027 的第一束光，'));
+        msg.appendChild(document.createTextNode(tr('有人把 2027 的第一束光，')));
         msg.appendChild(document.createElement('br'));
-        msg.appendChild(document.createTextNode('留给了你'));
+        msg.appendChild(document.createTextNode(tr('留给了你')));
         title.appendChild(msg);
       } else {
         const msg = document.createElement('div'); msg.className = 'entry-message';
-        msg.appendChild(document.createTextNode('有人把 2027 的第一束光，'));
+        msg.appendChild(document.createTextNode(tr('有人把 2027 的第一束光，')));
         msg.appendChild(document.createElement('br'));
-        msg.appendChild(document.createTextNode('留给了你'));
+        msg.appendChild(document.createTextNode(tr('留给了你')));
         title.appendChild(msg);
       }
       const photoN = gift!.photos?.length || 0;
-      sub.textContent = photoN ? `一份只属于你的跨年烟花 · ${photoN} 张合照已入星环` : '这场烟花，送给你';
+      sub.textContent = photoN ? `${photoN} ${tr('张合照已入星环')}` : tr('这场烟花，送给你');
       if (gift!.blessing) { quote.hidden = false; quote.textContent = gift!.blessing; } else { quote.hidden = true; }
       if (gift!.sender) { from.hidden = false; from.textContent = `—— ${gift!.sender}`; } else { from.hidden = true; }
-      fin.replaceChildren(document.createTextNode('看专属终章 '));
+      fin.replaceChildren(document.createTextNode(tr('看专属终章 ')));
       const s = document.createElement('span'); s.textContent = '→'; fin.appendChild(s);
-      cust.textContent = '为 TA 重新定制这场烟花';
+      cust.textContent = tr('为 TA 重新定制这场烟花');
     } else {
-      over.textContent = 'JARVIS   /   CUBXXW';
-      title.textContent = '人类的 2026';
-      sub.textContent = '42.195 公里，我们跑进了两小时。';
+      over.textContent = 'EPOCH';
+      title.textContent = '2027';
+      sub.textContent = '';
       quote.hidden = true; from.hidden = true;
-      fin.replaceChildren(document.createTextNode('直达 2027 '));
+      fin.replaceChildren(document.createTextNode(tr('直达 2027 ')));
       const s = document.createElement('span'); s.textContent = '→'; fin.appendChild(s);
-      cust.textContent = '给一个人放烟花';
+      cust.textContent = tr('给一个人放烟花');
     }
   }
 
@@ -453,7 +495,7 @@ export class UI {
     this.entry.hidden = false;
     this.entry.classList.remove('leaving');
     // restart entry animations
-    const animated = this.entry.querySelectorAll('.entry-overline,.entry-title,.entry-sub,.entry-quote,.entry-cta,.entry-foot');
+    const animated = this.entry.querySelectorAll('.entry-overline,.entry-title,.entry-sub,.entry-quote,.entry-cta');
     animated.forEach((el) => {
       const h = el as HTMLElement;
       const prev = h.style.animation;
@@ -511,7 +553,7 @@ export class UI {
     const section = d.phase === 'year' ? 0 : d.freeActive() ? CHAPTERS.length : CHAPTERS.reduce((last, c, i) => g >= c.start ? i : last, 0);
     if (this.chapterIndex !== section) {
       this.chapterIndex = section;
-      this.root.querySelector('#chapter-title')!.textContent = CHAPTERS[section]?.label ?? '自由烟花';
+      this.root.querySelector('#chapter-title')!.textContent = edition.chapters[section] ?? tr('自由烟花');
       this.chapters.querySelectorAll('nav button, #play-free').forEach((btn, i) => btn.setAttribute('aria-current', String(i === section)));
     }
     this.hud.classList.toggle('blackout', d.phase === 'main' && d.time >= 15.3 && d.time < 18.95);
@@ -616,25 +658,12 @@ export class UI {
       this.curMonth = idx;
       const m = MONTHS[idx];
       const names = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-      this.monthDate.textContent = names[idx] + '  ' + m.date.slice(3);
+      this.monthDate.textContent = locale === 'ja' ? (idx+1) + '月' + Number(m.date.slice(3)) + '日' : names[idx] + '  ' + m.date.slice(3);
       this.yearCard.dataset.month = String(idx+1);
-      this.root.querySelector('#month-brief')!.textContent = [
-        '空间站首次医疗撤离，四人一同回家。',
-        '谷爱凌参加两届冬奥，三金三银。',
-        '反物质第一次坐卡车，跑了八公里。',
-        '马拉松首次在正式比赛跑进两小时。',
-        '从 24 岁到 56 岁，他一次次爬上珠峰。',
-        '这一届世界杯，第一次由三国合办。',
-        '隔了十六年，西班牙再次捧杯。',
-        '日全食，让白昼停了两分十八秒。',
-        'AI 给出千禧难题的证明，尚待审阅。',
-        '明年，我们将告别有闰秒的一分钟。',
-        '旅行者一号发来信号，地球隔天才收到。',
-        '盖亚用这些观测，画出了银河系。',
-      ][idx];
+      this.root.querySelector('#month-brief')!.textContent = m.brief;
       this.monthNumber.textContent = m.hero;
       this.monthNumber.dataset.width = m.hero.includes(':') ? 'clock' : m.hero.length > 2 ? 'wide' : 'normal';
-      this.monthUnit.textContent = idx === 3 ? '马拉松' : m.unit;
+      this.monthUnit.textContent = m.unit;
       this.monthTitle.textContent = m.title;
       this.monthDetail.textContent = m.detail;
       this.monthExtra.textContent = m.extra;
@@ -660,22 +689,23 @@ export class UI {
     const wrap = this.root.querySelector('#year-list') as HTMLElement;
     let lastMonth = 0;
     for (const w of YEAR_WEEKS) {
+      const story = weeklyCopy(locale, w.week - 1);
       if (w.month !== lastMonth) {
         lastMonth = w.month;
         const h = document.createElement('div'); h.className = 'ymonth';
-        h.textContent = String(w.month).padStart(2, '0') + ' · ' + YEAR_MONTH_LABELS[w.month - 1];
+        h.textContent = String(w.month).padStart(2, '0') + ' · ' + story.month;
         wrap.appendChild(h);
       }
       const row = document.createElement('div');
       row.className = 'yrow' + (w.major ? ' major' : '');
       const a = document.createElement('span'); a.className = 'yw'; a.textContent = 'W' + String(w.week).padStart(2, '0');
       const b = document.createElement('span'); b.className = 'yd'; b.textContent = w.start + '—' + w.end;
-      const c = document.createElement('span'); c.className = 'yh'; c.textContent = weekPortraits[w.week - 1].detail;
-      const cat = document.createElement('span'); cat.className = 'cat'; cat.textContent = YEAR_CATS[w.category].label;
+      const c = document.createElement('span'); c.className = 'yh'; c.textContent = story.detail;
+      const cat = document.createElement('span'); cat.className = 'cat'; cat.textContent = story.category;
       cat.style.color = YEAR_CATS[w.category].colors[0];
       c.appendChild(cat);
       row.append(a, b, c);
-      if (w.also) { const d = document.createElement('span'); d.className = 'ya'; d.textContent = w.also; row.appendChild(d); }
+      if (story.also) { const d = document.createElement('span'); d.className = 'ya'; d.textContent = story.also; row.appendChild(d); }
       wrap.appendChild(row);
     }
   }
@@ -704,7 +734,7 @@ export class UI {
       el.className = 'cap center' + (c.future ? ' future' : '') + (closing ? ' closing' : '');
       if (!closing) {
         const tag = document.createElement('div'); tag.className = 'cap-tag';
-        tag.textContent = (c.forecast ? '2027 预报  /  ' : c.future ? '2027 猜想  /  ' : '2026  /  ') + c.tag;
+        tag.textContent = (c.forecast ? edition.forecastLabel : c.future ? edition.predictionLabel : edition.yearLabel) + '  /  ' + c.tag;
         el.appendChild(tag);
       }
       if (c.figure) {
@@ -749,7 +779,7 @@ export class UI {
     const title = this.root.querySelector('#ai-card-title') as HTMLElement;
     const note = this.root.querySelector('#ai-card-note') as HTMLElement;
     const chips = this.root.querySelector('#ai-card-chips') as HTMLElement;
-    tag.textContent = res.source === 'llm' ? 'AI 烟花导演 · 大模型即兴编排' : 'AI 烟花导演 · 离线创作';
+    tag.textContent = res.source === 'llm' ? tr('AI 烟花导演 · 大模型即兴编排') : tr('AI 烟花导演 · 离线创作');
     title.textContent = res.title;
     note.textContent = res.note;
     chips.replaceChildren();
@@ -770,7 +800,7 @@ export class UI {
     for (const chip of this.duoChips) {
       chip.hidden = !online;
       const span = chip.querySelector('span');
-      if (span) span.textContent = bothFull ? '双人共振蓄力中…' : (peerName ? `${peerName} · 同屏在线` : 'TA · 同屏在线');
+      if (span) span.textContent = bothFull ? tr('双人共振蓄力中…') : (peerName ? `${peerName} · ${tr('同屏在线')}` : tr('TA · 同屏在线'));
       chip.classList.toggle('resonating', online && bothFull);
     }
   }
@@ -783,7 +813,7 @@ export class UI {
     this.chargeEl.style.top = Math.round(y) + 'px';
     this.chargeArc.style.strokeDashoffset = String(263.9 * (1 - Math.max(0, Math.min(1, charge))));
     this.chargeEl.classList.toggle('full', bothFull || charge >= 0.985);
-    this.chargeLabel.textContent = bothFull ? '双人共振 · 松开' : charge >= 0.985 ? '蓄满 · 松开绽放' : '按住蓄力 · 松开绽放';
+    this.chargeLabel.textContent = bothFull ? tr('双人共振 · 松开') : charge >= 0.985 ? tr('蓄满 · 松开绽放') : tr('按住蓄力 · 松开绽放');
   }
 
   // ==================== gift sheet ====================
@@ -820,17 +850,17 @@ export class UI {
       slot.className = 'photo-slot' + (this.formPhotos[i] ? ' filled' : '');
       if (this.formPhotos[i]) {
         const img = document.createElement('img');
-        img.src = this.formPhotos[i]; img.alt = '合照';
+        img.src = this.formPhotos[i]; img.alt = tr('合照');
         slot.appendChild(img);
         const rm = document.createElement('button');
-        rm.type = 'button'; rm.className = 'rm'; rm.textContent = '✕'; rm.setAttribute('aria-label', '移除照片');
+        rm.type = 'button'; rm.className = 'rm'; rm.textContent = '✕'; rm.setAttribute('aria-label', tr('移除照片'));
         rm.addEventListener('click', () => { this.formPhotos.splice(i, 1); this.renderPhotoSlots(); });
         slot.appendChild(rm);
       } else {
         const plus = document.createElement('span'); plus.className = 'plus'; plus.textContent = '+';
         slot.appendChild(plus);
         slot.addEventListener('click', () => {
-          if (this.formPhotos.length >= 3) { this.toast('最多 3 张合照'); return; }
+          if (this.formPhotos.length >= 3) { this.toast(tr('最多 3 张合照')); return; }
           (this.root.querySelector('#g-photo-input') as HTMLInputElement).click();
         });
       }
@@ -842,7 +872,7 @@ export class UI {
     const name = (this.root.querySelector('#g-name') as HTMLInputElement).value.trim().slice(0, 12);
     const blessing = (this.root.querySelector('#g-blessing') as HTMLTextAreaElement).value.trim().slice(0, 40);
     const sender = (this.root.querySelector('#g-sender') as HTMLInputElement).value.trim().slice(0, 12);
-    if (!name && !blessing && !this.formPhotos.length) { this.toast('至少写下 TA 的名字，或一句祝福'); return; }
+    if (!name && !blessing && !this.formPhotos.length) { this.toast(tr('至少写下 TA 的名字，或一句祝福')); return; }
     const btn = this.root.querySelector('#btn-generate') as HTMLButtonElement;
     btn.disabled = true;
     try {
@@ -853,7 +883,7 @@ export class UI {
       let trimmed = false;
       for (let attempt = 0; attempt < 4; attempt++) {
         gift = { v: 1, name: name || undefined, blessing: blessing || undefined, sender: sender || undefined, photos: photos.length ? photos : undefined, room, t: Date.now() };
-        link = buildGiftLink(gift);
+        link = buildGiftLink(gift, giftBase());
         if (link.length <= 26000 || photos.length <= 1) break;
         photos = photos.slice(0, photos.length - 1);
         trimmed = true;
@@ -862,22 +892,22 @@ export class UI {
         // compress as much as possible by dropping photos entirely
         photos = [];
         gift = { v: 1, name: name || undefined, blessing: blessing || undefined, sender: sender || undefined, room, t: Date.now() };
-        link = buildGiftLink(gift);
+        link = buildGiftLink(gift, giftBase());
         trimmed = true;
       }
       this.generatedGift = gift; this.generatedLink = link;
-      if (trimmed) this.toast('为控制链接长度，已精简部分照片');
+      if (trimmed) this.toast(tr('为控制链接长度，已精简部分照片'));
       (this.root.querySelector('#gift-form') as HTMLElement).hidden = true;
       (this.root.querySelector('#gift-result') as HTMLElement).hidden = false;
       (this.root.querySelector('#link-box') as HTMLElement).textContent = link;
-      (this.root.querySelector('#link-meta') as HTMLElement).textContent = `${link.length.toLocaleString()} 字符 · ${room ? '可同屏放烟花' : '单人观看'}${photos.length ? ' · 合照已编码' : ''}`;
+      (this.root.querySelector('#link-meta') as HTMLElement).textContent = `${link.length.toLocaleString(locale)} ${tr('字符')} · ${room ? tr('可同屏放烟花') : tr('单人观看')}${photos.length ? tr(' · 合照已编码') : ''}`;
       this.renderQR(link);
       const copyBtn = this.root.querySelector('#btn-copy span') as HTMLElement | null;
-      if (copyBtn) copyBtn.textContent = '复制链接';
+      if (copyBtn) copyBtn.textContent = tr('复制链接');
       await this.handlers.onGiftSave(gift!);
     } catch (e) {
       console.error(e);
-      this.toast('生成失败，请再试一次');
+      this.toast(tr('生成失败，请再试一次'));
     } finally {
       btn.disabled = false;
     }
@@ -920,24 +950,24 @@ export class UI {
   private async copyLink() {
     if (!this.generatedLink) return;
     const ok = await copyText(this.generatedLink);
-    this.toast(ok ? '链接已复制，去发给 TA 吧' : '复制失败，请长按链接手动复制');
+    this.toast(ok ? tr('链接已复制，去发给 TA 吧') : tr('复制失败，请长按链接手动复制'));
     if (ok) {
       const span = this.root.querySelector('#btn-copy span') as HTMLElement | null;
-      if (span) { span.textContent = '已复制 ✓'; window.setTimeout(() => { if (span) span.textContent = '复制链接'; }, 2400); }
+      if (span) { span.textContent = tr('已复制 ✓'); window.setTimeout(() => { if (span) span.textContent = tr('复制链接'); }, 2400); }
     }
   }
 
   private async shareLink() {
     if (!this.generatedLink) return;
     const g = this.generatedGift;
-    const text = g?.name ? `${g.name}，有一场只属于你的跨年烟花，0 点一起看。` : '有一场只属于你的跨年烟花，0 点一起看。';
+    const text = (g?.name ? g.name + (locale === 'en' ? ', ' : '，') : '') + tr('有一场只属于你的跨年烟花，0 点一起看。');
     if (canNativeShare()) {
-      const r = await nativeShare({ title: 'EPOCH 2027 · 专属跨年烟花', text, url: this.generatedLink });
+      const r = await nativeShare({ title: tr('EPOCH 2027 · 专属跨年烟花'), text, url: this.generatedLink });
       if (r === 'shared') return;
       if (r === 'cancelled') return;
     }
     const ok = await copyText(this.generatedLink);
-    this.toast(ok ? '当前浏览器不支持系统分享，链接已复制' : '复制失败，请长按链接手动复制');
+    this.toast(ok ? tr('当前浏览器不支持系统分享，链接已复制') : tr('复制失败，请长按链接手动复制'));
   }
 
   private async previewGift() {

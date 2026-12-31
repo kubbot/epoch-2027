@@ -60,6 +60,41 @@ float spindrift(vec2 p, float depth) {
     (1.-smoothstep(.015,.075+depth*.095,length(v*vec2(.69,1.5))));
 }
 
+// The long exposure stays visible while the next shells climb and burn.
+// Work in units of screen height. Drag slows each tip independently and
+// gravity bends the trailing embers below the radius of the explosion.
+vec3 curtainShell(vec2 q, vec2 centre, float offset, float size, vec3 tint) {
+  float t = mod(u_time + offset, 7.5) - 1.15;
+  if (t > 4.0) return vec3(0.);
+  vec2 d = (q - centre) * vec2(u_aspect, 1.);
+  if (t < 0.) {
+    float y = -.19*t+.12*t*t;
+    vec2 delta = vec2(d.x - y*.065,d.y-y);
+    float lift = exp(-260.*length(delta));
+    lift += .5*exp(-730.*abs(delta.x)-33.*abs(delta.y))*step(0.,delta.y);
+    return tint*lift*1.8;
+  }
+  float radius = size*(1. - exp(-2.3*t));
+  d.y -= .012*t*t;
+  float r = length(d);
+  if (r > radius + .065) return vec3(0.);
+  float theta = (atan(d.y,d.x+.00001)+3.141593)*.159155;
+  float light = 1.7*exp(-14.*r-6.7*t);
+  for(int i=0;i<3;i++){
+    float j = float(i);
+    float arc = 71.*theta+.37*j;
+    float seed = floor(arc)+offset*41.+j*9.5;
+    float tip = radius*(.68+.38*hash21(vec2(seed,1.))-.17*j);
+    float angular = fract(arc)-.17-.66*hash21(vec2(seed,2.));
+    float dist = length(vec2(.0885*angular*r,max(0.,r-tip)));
+    float trail = max(0.,tip-r);
+    float glow = exp(-dist*290.)*.24 + exp(-dist*1050.)*1.6;
+    float glitter = .42+.58*hash21(vec2(seed,floor(300.*r-3.*t)));
+    light += glow*glitter*exp(-trail*(26.+8.*j));
+  }
+  return light*tint*(1.-smoothstep(.9,3.6,t));
+}
+
 vec3 exposeView(vec2 uv, vec3 sky) {
   vec2 screen = vec2(uv.x,1.-uv.y);
   float kind = u_location.x;
@@ -98,6 +133,18 @@ vec3 exposeView(vec2 uv, vec3 sky) {
     frame *= 1.-air*(.09+.31*sweep)*(1.-.48*fire);
   } else {
     frame += vec3(.063,.045,.032) * air * u_flash;
+  }
+  if (u_location.z < 0.) {
+    vec2 q = screen;
+    if (water>.0) {
+      q.y = (u_location.y-u_lens.y)/u_lens.w+.5-(lens.y-u_location.y)*2.6;
+      q.x += .013*wave;
+    }
+    float span = min(1.,u_aspect*1.55);
+    vec3 sparks = curtainShell(q,vec2(.47,.50),1.3,span*.212,vec3(1.,.66,.29));
+    sparks += curtainShell(q,vec2(.75,.41),5.15,span*.155,vec3(1.,.40,.24));
+    sparks += curtainShell(q,vec2(.19,.405),4.56,span*.181,vec3(1.,.83,.58));
+    return frame+(1.-frame)*sparks*mix(1.,.24+.11*wave,water);
   }
   vec3 light = clamp((sky-.012)*1.18,0.,1.);
   float amount = u_location.z * (.11+.89*air + water*(.34+.08*wave));

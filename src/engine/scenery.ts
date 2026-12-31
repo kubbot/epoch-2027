@@ -26,7 +26,6 @@ export class Scenery {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     gl.activeTexture(gl.TEXTURE0);
-    this.load('kowloon');
     this.load('hk-gold');
   }
   private load(name: Place) {
@@ -71,7 +70,6 @@ export class Scenery {
     }
     let [cx,cy,zoom] = scene.camera;
     if (aspect > 1.1 && name === 'tokyo') cy = .307;
-    if (aspect > 1.1 && name === 'kowloon') cy = .525;
     if (aspect > 1.1 && name === 'fuji') cy = .58;
     if (aspect > 1.1 && name === 'victoria') cy = .71;
     if (this.reduced) zoom = 1;
@@ -84,7 +82,7 @@ export class Scenery {
     // Leave headroom for sky instead of putting the peak behind the controls.
     const top = name === 'ridge' ? Math.min(1-h/2,cy) : centre(cy,h);
     program.v4('u_lens',centre(cx,w),top,w,h);
-    program.v4('u_location',kind,horizon,live,travel);
+    program.v4('u_location',kind,horizon,this.reduced && live < 0 ? 0 : live,travel);
     program.f('u_mix',opacity);
   }
 }

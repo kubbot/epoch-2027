@@ -1,5 +1,6 @@
 import type { ShellDef, ShellKind } from '../show/fireworks';
 import { hashString, mulberry32 } from '../engine/math';
+import { locale } from '../i18n/locale';
 
 export interface AIResult {
   title: string;
@@ -9,14 +10,16 @@ export interface AIResult {
   source: 'local' | 'llm';
 }
 
+type PaletteKey = 'gold' | 'ice' | 'rose' | 'emerald' | 'violet' | 'vermilion' | 'platinum' | 'spectrum';
+
 interface Palette {
-  key: string;
+  key: PaletteKey;
   name: string;
   colors: string[];
   adj: string[];
 }
 
-const PALETTES: Record<string, Palette> = {
+const PALETTES: Record<PaletteKey, Palette> = {
   gold: { key: 'gold', name: '流金', colors: ['#FFE2B0', '#FFC470', '#FFF2DC'], adj: ['炽金', '流金', '琥珀'] },
   ice: { key: 'ice', name: '霜蓝', colors: ['#BFE6FF', '#FFFFFF', '#8FD0FF'], adj: ['冰蓝', '霜银', '月白'] },
   rose: { key: 'rose', name: '玫瑰', colors: ['#FF9FB4', '#FFD7C8', '#FF6F91'], adj: ['玫瑰', '绯色', '蔷薇'] },
@@ -33,9 +36,24 @@ const KIND_NOUN: Record<ShellKind, string> = {
   doubleHelix: '双螺旋', butterfly: '蝶影',
 };
 
+// Match named shapes before associations like rain or a wish. A phrase
+// pasted into a different edition should still describe the same firework.
+const wholeSky = /\b(?:(?:whole|entire) (?:night )?sky|fill the sky|grand finale)\b|空いっぱい|空一面|夜空(?:を埋め|全体|ぜんぶ|すべて)/;
 const KIND_WORDS: [ShellKind, RegExp][] = [
+  ['doubleHelix', /双螺旋|螺旋星云|\b(?:double[ -]*helix|dna)\b|[二2]重(?:らせん|螺旋|ラセン)|ダブルヘリックス/],
+  ['saturn', /\b(?:saturn|planets?|planetary)\b|土星|惑星/],
+  ['heart', /\bhearts?\b|ハート|はーと|[❤♥]/],
+  ['ring', /\b(?:rings?|circles?|halos?|wreaths?)\b|指輪|リング|輪っか|光の輪|円形/],
+  ['butterfly', /\bbutterfl(?:y|ies)\b|ちょうちょ|チョウ|バタフライ/],
+  ['spiral', /\b(?:spirals?|swirls?|vortex|galax(?:y|ies)|milky way)\b|渦|らせん|螺旋|銀河|スパイラル/],
+  ['star', /\bstars?\b|星[型形]|流れ星|星の形|お星さま|スター/],
+  ['willow', /\b(?:willows?|waterfalls?|cascades?)\b|しだれ柳|しだれやなぎ|ヤナギ|滝/],
+  ['palm', /\b(?:palms?|palm trees?|fountains?)\b|ヤシ|椰子|噴水/],
+  ['crossette', /\b(?:crossettes?|crackl(?:e|ing)|split burst)\b|クロセット|分裂|連発/],
+  ['chrysanthemum', /\b(?:chrysanthemums?|dandelions?)\b|大輪|菊花/],
+  ['peony', /\bpeon(?:y|ies)\b|ぼたん|ボタン|牡丹/],
   ['heart', /心|爱|恋|喜欢|告白|心动|怦然|怦|爱你/],
-  ['doubleHelix', /双螺旋|螺旋星云|dna|缠绕|相依|永远|我们|默契|同行|牵手|羁绊|双人/i],
+  ['doubleHelix', /缠绕|相依|永远|我们|默契|同行|牵手|羁绊|双人/],
   ['ring', /环|圈|戒指|圆满|花环|月轮/],
   ['butterfly', /蝴蝶|蝶|翩|自由|破茧/],
   ['star', /星芒|五角星|愿望|许愿|许个愿|许愿星/],
@@ -45,10 +63,23 @@ const KIND_WORDS: [ShellKind, RegExp][] = [
   ['palm', /棕榈|树|盛放|泉|喷泉/],
   ['crossette', /裂|连珠|连环|狂欢|派对|炸裂|爆裂/],
   ['chrysanthemum', /菊|蒲公英|繁花|绽放|灿烂|盛大/],
-  ['peony', /牡丹|圆|满|花/],
+  ['heart', /\b(?:love|valentine|sweetheart)\b|愛|好き|恋人/],
+  ['ring', /\b(?:proposal|propose|marry me)\b|プロポーズ|結婚して/],
+  ['star', /\bwish(?:es)?\b|願い|星(?!雲|空)/],
+  ['chrysanthemum', wholeSky],
+  ['willow', /\b(?:rain|falling|far away|faraway|long[ -]distance)\b|遠く|遠方|遠い|会いたい/],
+  ['peony', /圆|满|花/],
 ];
 
-const PAL_WORDS: [string, RegExp][] = [
+const PAL_WORDS: [PaletteKey, RegExp][] = [
+  ['platinum', /\b(?:white gold|platinum|diamond|moonlight|white)\b|白金|プラチナ|純白|月明かり|ホワイト/],
+  ['spectrum', /\b(?:rainbows?|spectrum|multicolou?red|colourful|colorful)\b|レインボー|カラフル|七色/],
+  ['gold', /\b(?:gold(?:en)?|amber|champagne|honey|yellow|sunset)\b|ゴールド|こがね|黄色|琥珀/],
+  ['ice', /\b(?:ice|icy|blue|silver|frost(?:y)?|snow|cyan|aqua|ocean|teal)\b|氷|青|水色|銀(?!河)|ブルー|シルバー/],
+  ['rose', /\b(?:rose|pink|blush|peach|cherry blossom)\b|バラ|ばら色|薔薇|桜|ピンク|ローズ/],
+  ['emerald', /\b(?:emerald|green|mint|aurora|jade|forest)\b|緑|グリーン|エメラルド|オーロラ/],
+  ['violet', /\b(?:violet|purple|lavender|lilac|nebula|indigo)\b|パープル|ラベンダー|すみれ/],
+  ['vermilion', /\b(?:red|orange|scarlet|crimson|vermilion|ruby|fire)\b|オレンジ|レッド|紅/],
   ['gold', /金|琥珀|暖|落日|黄昏|夕阳|香槟|流金|富|暴富/],
   ['ice', /冰|蓝|雪|霜|银|月白|海|潮|极光蓝|冷/],
   ['rose', /玫瑰|粉|樱|桃|蔷薇|绯|浪漫/],
@@ -73,20 +104,32 @@ function pickPalette(text: string): Palette | null {
   return null;
 }
 
+const shapes: Record<ShellKind, [string, string]> = {
+  peony: ['Peony', '牡丹'], chrysanthemum: ['Chrysanthemum', '菊'], willow: ['Willow', 'しだれ柳'],
+  ring: ['Ring', '光の輪'], palm: ['Palm', 'ヤシ'], crossette: ['Crossette', 'クロセット'],
+  heart: ['Heart', 'ハート'], star: ['Star', '星'], spiral: ['Spiral', '渦巻き'],
+  saturn: ['Saturn', '土星'], doubleHelix: ['Double Helix', '二重らせん'], butterfly: ['Butterfly', '蝶'],
+};
+const shades: Record<PaletteKey, [string, string]> = {
+  gold: ['Golden', '金色'], ice: ['Ice-Blue', 'アイスブルー'], rose: ['Rose', 'バラ色'],
+  emerald: ['Emerald', '翡翠色'], violet: ['Violet', 'すみれ色'], vermilion: ['Scarlet', '朱色'],
+  platinum: ['Platinum', '白銀'], spectrum: ['Rainbow', '虹色'],
+};
+
 /** Deterministic local "firework language" director. Every sentence maps to a unique spec. */
 export function directLocal(promptRaw: string): AIResult {
   const prompt = (promptRaw || '').trim().slice(0, 120);
   const seed = hashString(prompt || '2027');
   const rnd = mulberry32(seed);
-  const low = prompt.toLowerCase();
+  // 花火 names the medium in Japanese, not a request for a flame palette.
+  const low = prompt.normalize('NFKC').toLowerCase().replace(/[‐‑–—]/g, '-').replace(/花火/g, '');
   const { kind, matched: kindMatched } = pickKind(low);
   let palette = pickPalette(low);
-  const gentle = /慢|温柔|缓缓|安静|悄悄|轻轻|微|细雨|别太快|淡淡/.test(low);
-  const grand = /盛大|震撼|极致|燃|狂|猛烈|整个夜空|炸裂|史诗|最大|漫天|爆|响|狂野/.test(low);
-  const distant = /远方|异乡|思念|想你|孤独|勿念|安好|保重|好久不见|距离/.test(low);
-  const festive = /新年|跨年|生日|快乐|庆祝|暴富|上岸|平安|健康|团圆|相聚|恭喜|婚礼|新婚|毕业/.test(low);
-  const romantic = /浪漫|求婚|告白|爱|喜欢|心动|牵手|一起|永远|我们|想你/.test(low);
-  const vow = /求婚|在一起|嫁给我|仪式/.test(low);
+  const gentle = /慢|温柔|缓缓|安静|悄悄|轻轻|微|细雨|别太快|淡淡|ゆっくり|そっと|静か|やさし|優し|穏やか|ふわり|ゆるやか|\b(?:slow(?:ly)?|gentl[ye]|soft(?:ly)?|quiet(?:ly)?|delicate|calm|peaceful)\b/.test(low);
+  const grand = wholeSky.test(low) || /盛大|震撼|极致|燃|狂|猛烈|整个夜空|炸裂|史诗|最大|漫天|爆|响|狂野|豪華|壮大|派手|巨大|大迫力|大き[ないく]|\b(?:grand|huge|epic|massive|loud|giant|spectacular)\b/.test(low);
+  const distant = /远方|异乡|思念|想你|孤独|勿念|安好|保重|好久不见|距离|遠く|遠方|遠い|会いたい|離れた|恋しい|\b(?:far away|faraway|long[ -]distance|distant|miss|missing|miles away)\b/.test(low);
+  const festive = /新年|跨年|生日|快乐|庆祝|暴富|上岸|平安|健康|团圆|相聚|恭喜|婚礼|新婚|毕业|年越し|お祝い|誕生日|結婚|おめでとう|正月|卒業|\b(?:new year|birthday|celebrat(?:e|ion)|wedding|party|festive|congratulations|graduation)\b/.test(low);
+  const romantic = /浪漫|求婚|告白|爱|喜欢|心动|牵手|一起|永远|我们|想你|愛|好き|恋|ハート|プロポーズ|ロマンチック|\b(?:love|hearts?|romantic|romance|valentine|sweetheart|marry me|proposal|propose)\b/.test(low);
 
   if (!palette) {
     if (kind === 'heart') palette = PALETTES.rose;
@@ -96,11 +139,11 @@ export function directLocal(promptRaw: string): AIResult {
     else if (festive) palette = PALETTES.vermilion;
     else if (romantic) palette = PALETTES.rose;
     else {
-      const fallbackOrder = ['gold', 'rose', 'ice', 'emerald', 'violet', 'spectrum'];
+      const fallbackOrder: PaletteKey[] = ['gold', 'rose', 'ice', 'emerald', 'violet', 'spectrum'];
       palette = PALETTES[fallbackOrder[Math.floor(rnd() * fallbackOrder.length)]];
+      if (grand && palette.key === 'ice') palette = PALETTES.gold;
     }
   }
-  if (grand && palette.key === 'ice' && !/冰|蓝|雪|银/.test(low)) palette = PALETTES.gold;
 
   // base tuning per shape
   let count = 380;
@@ -128,17 +171,10 @@ export function directLocal(promptRaw: string): AIResult {
     case 'doubleHelix': count = 400; scale = 0.94; life = 2.6; drag = 1.52; stretch = 0.15; break;
     case 'butterfly': count = 380; scale = 0.86; life = 2.5; drag = 1.58; stretch = 0.13; break;
   }
-  if (!kindMatched) {
-    // sentences without an explicit shape still get a signature form from feeling
-    if (vow || romantic) { /* keep whatever rnd picked? default peony; upgrade to heart on explicit love words */ }
-  }
-  if (vow) { /* ring or heart already picked by words */ }
-
   if (gentle) { life *= 1.28; drag *= 1.12; scale *= 0.9; turbulence *= 0.8; count = Math.round(count * 0.86); }
   if (grand) { count = Math.round(count * 1.32); scale *= 1.2; life *= 1.08; glitter = Math.min(0.28, glitter + 0.06); soundSize = 1.45; stretch *= 1.08; }
   if (distant) { scale *= 0.94; life *= 1.14; soundSize = 0.85; glitter = 0.2; }
   if (festive) { count = Math.round(count * 1.12); glitter = Math.min(0.26, glitter + 0.05); soundSize = Math.max(soundSize, 1.15); }
-  if (romantic && kind !== 'heart' && !kindMatched) { /* palette already rose */ }
 
   const colors = [...palette.colors];
   // seeded shuffle of colors so identical sentence always maps to identical shell
@@ -150,6 +186,27 @@ export function directLocal(promptRaw: string): AIResult {
     kind, colors: colors.slice(0, 3), count, scale, life, drag, gravity, stretch, turbulence, glitter,
     ringTilt, ringRoll, sfx: 'bigboom', soundSize, seed,
   };
+
+  if (locale !== 'zh') {
+    const jp = locale === 'ja';
+    const noun = shapes[kind][jp ? 1 : 0];
+    const shade = shades[palette.key][jp ? 1 : 0];
+    const title = shade + (jp ? 'の' : ' ') + noun;
+    const pace = jp ? (gentle ? 'ゆっくり' : grand ? '盛大' : '標準')
+      : (gentle ? 'Slow' : grand ? 'Grand' : 'Steady');
+    const mood = jp ? (distant ? '遠くへ' : festive ? 'お祝い' : romantic ? '恋' : '自由')
+      : (distant ? 'Far away' : festive ? 'Celebration' : romantic ? 'Love' : 'Free');
+    const note = jp
+      ? (gentle ? '光の尾を長く残して、ゆっくりと舞い落ちます。'
+        : grand ? 'ひときわ多くの火の粉が、空いっぱいに広がります。'
+        : distant ? '遠くの人を想って、音を抑え、余韻を長めに。'
+        : '空に咲いた光が、ゆっくりと琥珀色に変わります。')
+      : (gentle ? 'The sparks drift down slowly, leaving long trails of light.'
+        : grand ? 'More sparks spread in a wide arc across the sky.'
+        : distant ? 'A softer boom, with a little more time for the sparks to fade.'
+        : 'Watch the sparks turn to amber as they cool.');
+    return { title, def, tags: [noun, shade, pace, mood], note, source: 'local' };
+  }
 
   const palAdj = palette.adj[Math.floor(rnd() * palette.adj.length)];
   let noun = KIND_NOUN[kind];
@@ -180,13 +237,19 @@ export function loadLLMConfig() { return sessionConfig; }
 export function saveLLMConfig(cfg: LLMConfig | null) { sessionConfig = cfg; }
 
 const KINDS: ShellKind[] = ['peony', 'chrysanthemum', 'willow', 'ring', 'palm', 'crossette', 'heart', 'star', 'spiral', 'saturn', 'doubleHelix', 'butterfly'];
+const prose = {
+  zh: { language: 'Simplified Chinese', title: 14, note: 40 },
+  ja: { language: 'Japanese', title: 18, note: 48 },
+  en: { language: 'English', title: 36, note: 96 },
+}[locale];
 const SYSTEM_PROMPT = [
-  '你是一位世界级烟花导演。把用户一句话转成唯一一枚烟花的 JSON 参数。',
-  '只输出一个 JSON 对象，不要解释或 Markdown。字段：',
-  'title: 中文诗意名字（≤10字）；kind: 以下之一 ' + KINDS.join('/') + '；',
-  'colors: 1-3 个 #RRGGBB 颜色（优先高亮度暖金、香槟、玫瑰、冰蓝，避免灰暗）；',
-  'count: 100-700；scale: 0.6-1.5；life: 1.8-4.5；drag: 1.2-2.2；gravity: 0.7-1.3；turbulence: 0.15-0.6；stretch: 0.08-0.2；glitter: 0-0.3；tags: 3-4 个中文短标签；note: 一句中文导演手记（≤30字）。',
-].join('');
+  'Design one firework for the user. Reply with one JSON object, without Markdown.',
+  'Write title, tags and note in ' + prose.language + ', even if the request uses another language.',
+  'Give it a poetic title of up to ' + prose.title + ' characters, 3 or 4 short tags and a one-sentence note of up to ' + prose.note + ' characters.',
+  'Use one of these exact values for kind: ' + KINDS.join(', ') + '.',
+  'Provide colors as an array of 1 to 3 bright #RRGGBB values. Prefer gold, champagne, rose and ice blue.',
+  'Use numeric fields count 100–700, scale 0.6–1.5, life 1.8–4.5, drag 1.2–2.2, gravity 0.7–1.3, turbulence 0.15–0.6, stretch 0.08–0.2, glitter 0–0.3.',
+].join(' ');
 
 function clampNum(v: unknown, a: number, b: number, d: number): number {
   const n = typeof v === 'number' ? v : Number(v);
@@ -241,9 +304,11 @@ export async function directWithLLM(prompt: string, cfg: LLMConfig): Promise<AIR
       glitter: clampNum(j.glitter, 0, 0.35, 0.16),
       sfx: 'bigboom', soundSize: 1.25, seed: hashString(prompt + 'llm'),
     };
-    const title = (typeof j.title === 'string' ? j.title : fallback.title).replace(/[<>]/g, '').slice(0, 14) || fallback.title;
-    const tags = Array.isArray(j.tags) ? j.tags.filter((t): t is string => typeof t === 'string').slice(0, 4) : fallback.tags;
-    const note = typeof j.note === 'string' ? j.note.replace(/[<>]/g, '').slice(0, 40) : fallback.note;
+    const clean = (s: unknown, limit: number) => typeof s === 'string' ? s.replace(/[<>]/g, '').trim().slice(0, limit) : '';
+    const title = clean(j.title, prose.title) || fallback.title;
+    const labels = Array.isArray(j.tags) ? j.tags.map(t => clean(t, prose.title)).filter(Boolean).slice(0, 4) : [];
+    const tags = labels.length ? labels : fallback.tags;
+    const note = clean(j.note, prose.note) || fallback.note;
     return { title, def, tags, note, source: 'llm' };
   } catch {
     return null;

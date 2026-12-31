@@ -13,6 +13,7 @@ page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message));
 await page.goto((process.env.EMBER_BASE || 'http://127.0.0.1:5273') + '/?q=high', { waitUntil: 'load', timeout: 60000 });
 await page.waitForFunction(() => !!window.__ember, { timeout: 30000 });
 await page.waitForTimeout(700);
+await page.click('#entry-more');
 await page.click('#btn-customize');
 await page.waitForTimeout(650);
 await page.screenshot({ path: out + '/gift_sheet.png' });

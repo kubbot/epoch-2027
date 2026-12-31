@@ -20,6 +20,7 @@ try {
   });
   const before = await state();
   assert.equal(before.ctx, 'suspended', 'Chrome did not enforce the autoplay restriction');
+  await page.mouse.move(164, 325);
   await page.locator('#hud-sound').click();
   await page.waitForFunction(() => window.__ember.audio.ctx?.state === 'running');
   const audible = await state();

@@ -40,7 +40,7 @@ describe('Location photography', () => {
 
   it('keeps source credits available outside the picture', () => {
     const credits = readFileSync(new URL('../public/photography.html',import.meta.url),'utf8');
-    for (const name of ['Debasish biswas kolkata','AngeliSherpa','Shreyaan Vashishtha','Dennis Wong','Michael Elleray',
-      'Benny Ang','Linh_rOm','sergejf','Yoshikazu TAKADA','CC BY-SA 4.0','ImageGen']) expect(credits).toContain(name);
+    for (const name of ['Debasish biswas kolkata','AngeliSherpa','Dennis Wong','Michael Elleray',
+      'Benny Ang','Linh_rOm','sergejf','Yoshikazu TAKADA','CC BY-SA 4.0','CC BY 4.0','ImageGen','THIRD_PARTY_NOTICES.md']) expect(credits).toContain(name);
   });
 });

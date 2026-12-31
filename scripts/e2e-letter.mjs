@@ -19,13 +19,17 @@ try {
   await page.waitForFunction(() => !!window.__ember);
   const state = () => page.evaluate(() => window.__ember.state());
   const chapters = page.locator('#chapter-list button');
-  const tap = id => page.locator('#' + id).tap();
+  const tap = async id => {
+    if (id === 'chapters-open') await page.touchscreen.tap(195, 325);
+    await page.locator('#' + id).tap();
+  };
   const hear = (text, future) => page.waitForFunction(([text, future]) => {
     const line = document.querySelector('#captions .cap.visible');
     return line?.textContent.includes(text) && line.classList.contains('future') === future &&
       window.__ember.audio.voiceLevel > .01;
   }, [text, future], { timeout: 15000 });
   assert.equal(await chapters.count(), 7);
+  await tap('entry-more');
   await tap('btn-letter');
   await hear('地球', false);
   assert((await state()).globalTime >= 76.14);

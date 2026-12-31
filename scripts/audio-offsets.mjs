@@ -20,6 +20,7 @@ for (const [name, off] of offs) {
   console.log('offset', name, off, JSON.stringify(st), 'newErrors', errors.length - before);
 }
 // let the year -> main transition play through if needed is covered in year-transition.mjs
+await page.mouse.move(164, 325);
 await page.click('#hud-sound');
 console.log('muted', await page.evaluate(() => window.__ember.state().muted));
 console.log('ERRORS', errors.length ? errors.join(' | ') : '(none)');

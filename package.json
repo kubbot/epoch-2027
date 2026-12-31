@@ -1,7 +1,6 @@
 {
-  "name": "ember-2027",
-  "private": true,
-  "version": "1.0.0",
+  "name": "epoch-2027",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5273",
@@ -22,5 +21,8 @@
     "lz-string": "^1.5.0",
     "qrcode-generator": "^2.0.4"
   },
-  "description": "EPOCH 2027 — 把 2026 点成星河的手机 9:16 跨年 3D 烟花剧场"
+  "description": "An interactive New Year film. Hong Kong fireworks, a letter from JARVIS and the first light of 2027.",
+  "license": "MIT",
+  "homepage": "https://epoch-2027.netlify.app/",
+  "repository": "github:kubbot/epoch-2027"
 }

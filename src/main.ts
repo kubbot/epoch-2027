@@ -1,4 +1,6 @@
 import './styles.css';
+import { locale, langTag } from './i18n/locale';
+import { tr } from './i18n/ui';
 import { Renderer, type Quality } from './engine/renderer';
 import { Director } from './show/director';
 import { AudioEngine, preloadOverture } from './audio/engine';
@@ -17,23 +19,33 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 
 function showFatal(msg: string) {
   const el = document.getElementById('fatal');
-  if (el) el.textContent = msg;
+  if (!el) return;
+  el.textContent = msg;
+  const watch = document.createElement('a');
+  watch.href = './first-light.mp4';
+  watch.textContent = locale === 'zh' ? '看 30 秒预告' : locale === 'ja' ? '30秒の予告編を観る' : 'Watch the 30-second trailer';
+  el.append(watch);
 }
 
 async function boot() {
+  document.documentElement.lang = langTag;
+  document.title = 'EPOCH 2027 · ' + (locale === 'zh' ? 'JARVIS 给人类的回信' : locale === 'ja' ? 'JARVIS から人類への手紙' : 'A letter to humanity from JARVIS');
   const params = new URLSearchParams(location.search);
   const qParam = params.get('q') as Quality | null;
   const lowMem = typeof (navigator as unknown as { deviceMemory?: number }).deviceMemory === 'number' && (navigator as unknown as { deviceMemory?: number }).deviceMemory! <= 3;
   const quality: Quality = qParam && ['high', 'medium', 'low'].includes(qParam) ? qParam : (lowMem ? 'medium' : 'high');
 
   const canvas = document.getElementById('stage') as HTMLCanvasElement;
+  canvas.setAttribute('aria-label', 'EPOCH 2027 ' + tr('跨年烟花'));
   let renderer: Renderer;
   try {
     renderer = new Renderer(canvas, quality);
   } catch (e) {
     console.error(e);
     const err = (e as Error).message || '';
-    showFatal(err === 'webgl2-unavailable'
+    showFatal(locale === 'en' ? 'This film needs WebGL 2 and HDR textures. Try a current version of Safari or Chrome.'
+      : locale === 'ja' ? 'WebGL 2とHDRテクスチャが必要です。最新版のSafariまたはChromeでお試しください。'
+      : err === 'webgl2-unavailable'
       ? '这台设备当前的浏览器没有开启 WebGL2。\n请换用 Safari / Chrome 最新版，或在微信中右上角选择「在浏览器中打开」。'
       : '当前环境不支持 HDR 渲染所需的浮点纹理。\n请更新系统或改用最新版 Safari / Chrome 打开。');
     (window as unknown as { __emberError: string }).__emberError = err || 'renderer-init-failed';
@@ -84,7 +96,7 @@ async function boot() {
       let res = await directSmart(prompt);
       const wait = Math.max(0, 520 - (performance.now() - t0));
       if (wait > 0) await new Promise((r) => window.setTimeout(r, wait));
-      if (!director.freeActive()) { ui.toast('烟花自由模式开启后，才能编排专属烟花'); return; }
+      if (!director.freeActive()) { ui.toast(tr('烟花自由模式开启后，才能编排专属烟花')); return; }
       director.aiFire(res.def, 0, 6.15);
       ui.showAICard(res);
     },
@@ -109,12 +121,12 @@ async function boot() {
       const now = performance.now();
       if (now - peerNoticeAt > 2800) {
         peerNoticeAt = now;
-        ui.showDuoNotice('TA 也放了一枚「' + (KIND_CN[def.kind] || '烟花') + '」');
+        ui.showDuoNotice(locale !== 'zh' ? tr('对方放了一枚烟花') : 'TA 也放了一枚「' + (KIND_CN[def.kind] || '烟花') + '」');
       }
     },
     onFusion: () => {
       director.triggerFusion();
-      ui.showDuoNotice('双人共振 · 合体烟花');
+      ui.showDuoNotice(tr('双人共振 · 合体烟花'));
     },
     onCharge: (_local, _peer, both) => { session.duoBothFull = both; },
     onStatus: (online) => {
@@ -152,7 +164,7 @@ async function boot() {
     await director.setGift(gift);
     ui.dismissEntry();
     await startShow(legacyToGlobal(T.finale));
-    ui.toast('正在为你播放 TA 的专属终章', true);
+    ui.toast(tr('正在为你播放 TA 的专属终章'), true);
   }
 
   ui.renderEntry(linkGift, session.isGiftLink);
@@ -295,6 +307,6 @@ async function boot() {
 
 boot().catch((e) => {
   console.error(e);
-  showFatal('启动失败：' + String((e && (e as Error).message) || e));
+  showFatal(tr('启动失败：') + String((e && (e as Error).message) || e));
   (window as unknown as { __emberError: string }).__emberError = String(e);
 });
