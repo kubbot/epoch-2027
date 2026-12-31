@@ -1,4 +1,5 @@
 import './styles.css';
+import './ui/gift.css';
 import { locale, langTag } from './i18n/locale';
 import { tr } from './i18n/ui';
 import { Renderer, type Quality } from './engine/renderer';
@@ -7,6 +8,7 @@ import { AudioEngine, preloadOverture } from './audio/engine';
 import { preloadLetter } from './audio/letter';
 import { buildShapeLayers } from './show/shapes';
 import { UI } from './ui/app';
+import { GiftStage } from './ui/gift-stage';
 import { readGiftFromLocation, type GiftData } from './social/gift';
 import { DuoSession } from './social/duo';
 import { directSmart } from './ai/director';
@@ -78,7 +80,6 @@ async function boot() {
   if (linkGift) {
     session.gift = linkGift;
     session.isGiftLink = !!(linkGift.name || linkGift.blessing || (linkGift.photos && linkGift.photos.length));
-    if (linkGift.room) session.roomId = linkGift.room;
     try { await director.setGift(linkGift); } catch (e) { console.warn('gift apply failed', e); }
   }
 
@@ -132,6 +133,7 @@ async function boot() {
     onStatus: (online) => {
       if (!online) { session.duoBothFull = false; ui.setDuo(false, ''); }
     },
+    onReplay: () => { void startShow(legacyToGlobal(T.detonate - .15)); },
     onNotice: (text) => ui.showDuoNotice(text),
   });
 
@@ -145,26 +147,27 @@ async function boot() {
     else duo.disconnect();
   }
 
+  const giftStage = new GiftStage(duo, ensureRoom, () => ui.shareCurrent(),
+    () => { void startShow(legacyToGlobal(T.detonate - .15)); });
+
   director.setHooks({
     onLocalFire: (def, x, y, delay) => { duo.sendFire(def, x, y, delay); },
     onCharge: (charge, holding) => { duo.localChargeUpdate(charge, holding); },
   });
 
   async function startShow(startAt: number) {
+    duo.cancelReplay();
     audio.stopAll();
     await director.startShow(startAt);
     audio.setMuted(session.muted);
-    ensureRoom(session.gift.room);
     ui.update(director);
   }
 
   async function previewGift(gift: GiftData) {
     session.gift = gift; session.isGiftLink = true;
-    ensureRoom(gift.room);
     await director.setGift(gift);
-    ui.dismissEntry();
-    await startShow(legacyToGlobal(T.finale));
-    ui.toast(tr('正在为你播放 TA 的专属终章'), true);
+    ui.hideEntryImmediate();
+    await startShow(legacyToGlobal(T.detonate - .15));
   }
 
   ui.renderEntry(linkGift, session.isGiftLink);
@@ -227,6 +230,12 @@ async function boot() {
     const frame = director.buildFrame();
     renderer.render(frame);
     ui.update(director);
+    if (duo.connected) {
+      duo.setPhase(document.hidden || !director.started || director.isPaused || ui.sharing ? 'idle'
+        : director.freeActive() ? 'free'
+        : director.phase === 'main' && director.time >= T.finale ? 'finale' : 'watching');
+    }
+    giftStage.update(director, session.gift, session.muted);
     ui.setCharge(pointer.x, pointer.y, director.charge, director.chargeHolding, session.duoBothFull);
     const duoKey = (duo.peerOnline ? '1' : '0') + '|' + duo.peerName + '|' + (session.duoBothFull ? '1' : '0');
     if (duoKey !== lastDuoKey) {
@@ -253,7 +262,7 @@ async function boot() {
   requestAnimationFrame(loop);
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) director.pause();
+    if (document.hidden) { duo.setPhase('idle'); director.pause(); }
     else if (!ui.choosingChapter) director.resume();
   });
 
@@ -301,6 +310,15 @@ async function boot() {
   if (params.get('auto')) {
     ui.dismissEntry();
     await startShow(Number(params.get('t') || 0));
+  } else if (session.isGiftLink) {
+    // Opening a gift never opens a public relay or an OS share sheet.
+    session.muted = true;
+    ui.setSound(true);
+    audio.setMuted(true);
+    ui.hideEntryImmediate();
+    await startShow(legacyToGlobal(T.detonate - .15));
+  } else if (params.get('gift') === '1') {
+    ui.openGiftSheet({});
   }
 
 }

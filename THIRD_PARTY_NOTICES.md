@@ -11,6 +11,7 @@ CUBXXW licenses its original artwork and audio for EPOCH 2027 under [Creative Co
 | `views/victoria.webp`, `views/fuji.webp` | Victoria Harbour with a red sail and the lake below Mount Fuji | Generated with ImageGen |
 | `letter/00.mp3` through `letter/31.mp3` | JARVIS's English narration | Synthesized with Sound |
 | `orchestra/rise.mp3`, `orchestra/orbit.mp3`, `orchestra/midnight.mp3` | Three orchestral movements | Generated with Sound |
+| `gift/finale.m4a` | 12.8-second instrumental excerpt from the midnight movement with the show’s procedural launch, burst and crackle effects | Sound and EPOCH audio engine |
 
 Credit these files as **[EPOCH 2027](https://github.com/kubbot/epoch-2027) by CUBXXW · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)** and identify any changes you make. Photos and messages added by viewers to personal gifts remain outside this grant.
 
@@ -58,6 +59,7 @@ The seven WOFF2 files in `src/assets/fonts/` use the SIL Open Font License 1.1. 
 
 | Component | Use | Notice |
 | --- | --- | --- |
+| [Mediabunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8) | MP4 and WebM encoding and muxing, unmodified | Vanilagy · [MPL 2.0](docs/licenses/mediabunny-MPL.txt) · [source](https://github.com/Vanilagy/mediabunny/tree/v1.66.8) |
 | [lz-string 1.5.0](https://github.com/pieroxy/lz-string/tree/1.5.0) | Gift link compression | Copyright (c) 2013 pieroxy · [MIT](docs/licenses/lz-string-MIT.txt) |
 | [qrcode-generator 2.0.4](https://github.com/kazuhikoarase/qrcode-generator) | QR codes for gift links | Copyright (c) 2009 Kazuhiko Arase · [MIT](docs/licenses/qrcode-generator-MIT.txt) |
 | [WebGL Fluid Simulation](https://github.com/PavelDoGreat/WebGL-Fluid-Simulation) | Reference for the fluid solver and smoke shaders | Copyright (c) 2017 Pavel Dobryakov · [MIT](docs/licenses/webgl-fluid-simulation-MIT.txt) |

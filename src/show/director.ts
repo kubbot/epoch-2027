@@ -960,8 +960,9 @@ export class Director {
   }
 
   /** Start the experience at a global timeline second (0 = 2026 chapter, YEAR_DUR+120 = direct to finale). */
-  async startShow(globalStart = 0) {
+  async startShow(globalStart = 0, offline = false) {
     this.resetTransient();
+    this.fastForward = offline;
     const g = Math.max(0, globalStart);
     this.started = true;
     this.playing = true;
@@ -969,7 +970,7 @@ export class Director {
     this.showStartOffset = g;
     // Do not attach transport changes to an autoplay promise: it may settle
     // after a replay, a seek, or even a transition to another chapter.
-    void this.audio.unlock();
+    if (!offline) void this.audio.unlock();
     if (g < YEAR_DUR) {
       this.phase = 'year';
       this.time = g;
@@ -977,7 +978,7 @@ export class Director {
       let lo = 0, hi = this.yearCues.length;
       while (lo < hi) { const m = (lo + hi) >> 1; if (this.yearCues[m].t < g - 1e-4) lo = m + 1; else hi = m; }
       this.yearCueCursor = lo;
-      if (!this.audio.ctx || this.audio.ctx.state === 'running') this.audio.startYearScore(g);
+      if (!offline && (!this.audio.ctx || this.audio.ctx.state === 'running')) this.audio.startYearScore(g);
       return;
     }
     this.phase = 'main';
@@ -988,9 +989,11 @@ export class Director {
     let lo = 0, hi = this.cues.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (this.cues[m].t < legacyStart - 1e-4) lo = m + 1; else hi = m; }
     this.cueCursor = lo;
-    if (!this.audio.ctx || this.audio.ctx.state === 'running') this.audio.startScore(legacyStart);
+    if (!offline && (!this.audio.ctx || this.audio.ctx.state === 'running')) this.audio.startScore(legacyStart);
     if (legacyStart >= T.free - 0.05) this.enterFreeMode();
   }
+
+  get isPaused() { return this.paused; }
 
   pause() {
     if (!this.started || this.paused) return;

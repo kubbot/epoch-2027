@@ -10,9 +10,11 @@ import type { Director } from '../show/director';
 import type { AIResult } from '../ai/director';
 import { loadLLMConfig, saveLLMConfig } from '../ai/director';
 import {
-  BLESSING_IDEAS, type GiftData, buildGiftLink, compressPhoto, copyText, genRoomId, nativeShare, canNativeShare,
+  BLESSING_IDEAS, type GiftData, sanitizeGift, buildGiftLink, compressPhoto, copyText, genRoomId, nativeShare, canNativeShare,
 } from '../social/gift';
 import qrcode from 'qrcode-generator';
+import { giftStage } from './gift-stage';
+import { VideoActions, videoPanel } from './video-actions';
 
 const edition = showCopy(locale);
 const { months: MONTHS, captions: CAPTIONS } = edition;
@@ -60,6 +62,8 @@ export class UI {
   private formPhotos: string[] = [];
   private generatedGift: GiftData | null = null;
   private generatedLink = '';
+  private video!: VideoActions;
+  private returnFocus: HTMLElement | null = null;
   private entryGift: GiftData | null = null;
   private entryIsGift = false;
   private yearui!: HTMLElement; private yearHead!: HTMLElement; private yearOutro!: HTMLElement; private yearCard!: HTMLElement;
@@ -81,6 +85,7 @@ export class UI {
   private mount() {
     this.root.innerHTML = `
     <div id="entry" class="entry">
+      <a href="?gift=1" id="entry-gift" aria-haspopup="dialog">${CHIP_ICON} ${tr('送烟花')}</a>
       <button id="entry-more" aria-haspopup="dialog" aria-label="${tr('开场选项')}">
         <svg viewBox="0 0 26 10" aria-hidden="true" fill="currentColor">
           <circle cx="4" cy="5" r="1.5"/><circle cx="13" cy="5" r="1.5"/><circle cx="22" cy="5" r="1.5"/>
@@ -164,40 +169,52 @@ export class UI {
       </div>
     </div>
 
+    ${giftStage}
     <div id="sheet" class="sheet-wrap" hidden>
       <div class="sheet-backdrop" data-close></div>
       <section class="sheet" role="dialog" aria-modal="true" aria-label="${tr('定制专属烟花')}">
         <div class="sheet-grip"></div>
         <header class="sheet-head">
-          <div><div class="sheet-overline">A FIREWORK FOR YOU</div><h2>${tr('把这场烟花，送给重要的人')}</h2></div>
+          <div><div class="sheet-overline">A FIREWORK FOR YOU</div><h2 id="gift-title">${tr('把烟花送给你喜欢的人')}</h2></div>
           <button class="icon-btn" data-close aria-label="${tr('关闭')}">✕</button>
         </header>
         <div class="sheet-body" id="gift-form">
           <label class="field"><span>${tr('TA 的名字')} <em>${tr('会化作终章的粒子文字')}</em></span><input id="g-name" type="text" maxlength="12" placeholder="${tr('例如：小满')}" /></label>
-          <div class="field"><span>${tr('祝福语')} <em>${tr('最多 40 字')}</em></span>
-            <textarea id="g-blessing" maxlength="40" rows="2" placeholder="${tr('愿新岁，光向你而来')}"></textarea>
+          <div class="field"><span><label for="g-blessing">${tr('祝福语')}</label> <em>${tr('最多 40 字')}</em></span>
+            <textarea id="g-blessing" maxlength="40" rows="2" placeholder="${tr('零点，一起看烟花吗？')}"></textarea>
             <div class="idea-chips" id="blessing-ideas"></div>
           </div>
           <label class="field"><span>${tr('署名')} <em>${tr('选填')}</em></span><input id="g-sender" type="text" maxlength="12" placeholder="${tr('例如：永远爱你的我')}" /></label>
-          <div class="field"><span>${tr('合照')} <em>${tr('最多 3 张 · 会嵌进 3D 星环（仅编码在链接中）')}</em></span>
+          <div class="field"><span>${tr('合照')} <em>${tr('最多 3 张，会出现在链接和视频里')}</em></span>
             <div class="photo-slots" id="photo-slots"></div>
             <input id="g-photo-input" type="file" accept="image/*" hidden />
           </div>
-          <label class="duo-choice"><input id="g-duo" type="checkbox" />${tr('一起放烟花')}</label>
-          <div class="sheet-note">${tr('拿到链接的人都能看到名字、祝福和照片，请只发给信任的人。勾选同屏后，双方通过公共服务匿名同步烟花和蓄力动作。')}</div>
-          <button class="btn-primary wide" id="btn-generate"><span>${tr('生成专属链接')}</span></button>
+          <label class="duo-choice"><input id="g-duo" type="checkbox" />${tr('和对方约好，倒数三秒一起看')}</label>
+          <div class="sheet-note">${tr('拿到链接的人都能看到名字、祝福和照片。同屏会通过公共服务同步播放状态和烟花动作。')}</div>
+          <button class="btn-primary wide" id="btn-generate"><span>${tr('预览与分享')}</span></button>
         </div>
         <div class="sheet-body" id="gift-result" hidden>
-          <div class="result-title">${tr('专属链接已生成')}</div>
-          <div class="result-sub">${tr('请把链接只发给你希望看到这场烟花的人。')}</div>
-          <div class="link-box" id="link-box" tabindex="0"></div>
-          <div class="link-meta" id="link-meta"></div>
-          <div class="qr-wrap" id="qr-wrap" hidden></div>
-          <div class="result-actions">
-            <button class="btn-primary" id="btn-copy"><span>${tr('复制链接')}</span></button>
-            <button class="btn-ghost" id="btn-share">${tr('系统分享')}</button>
+          <button id="btn-preview" class="dedication-preview">
+            <span class="result-title" dir="auto"></span><span id="result-wish" dir="auto"></span>
+            <small>▷　${tr('预览烟花')}</small>
+          </button>
+          <p class="result-sub" id="result-note"></p>
+          <div class="result-actions" id="link-actions">
+            <button class="btn-primary" id="btn-share">${tr('分享链接')}</button>
+            <button class="btn-ghost" id="btn-copy"><span>${tr('复制链接')}</span></button>
           </div>
-          <button class="btn-text" id="btn-preview">${tr('先预览 TA 的专属终章')} <span>→</span></button>
+          ${videoPanel}
+          <div class="share-links">
+            <button id="btn-edit">${tr('修改')}</button>
+            <button id="btn-new">${tr('我也送一场')}</button>
+          </div>
+          <details id="link-details">
+            <summary></summary>
+            <div class="link-box" id="link-box" tabindex="0"></div>
+            <div class="link-meta" id="link-meta"></div>
+            <div class="qr-wrap" id="qr-wrap" hidden></div>
+          </details>
+          <nav id="gift-languages" aria-label="${tr('语言')}"></nav>
         </div>
       </section>
     </div>
@@ -314,10 +331,30 @@ export class UI {
 
     // sound buttons
     const toggleSound = () => { this.setSound(this.handlers.onMuteToggle()); };
+    $('gift-sound').onclick = toggleSound;
+    this.video = new VideoActions(() => this.generatedGift);
+    $('entry-gift').onclick = (ev) => {
+      ev.preventDefault();
+      if (this.entryIsGift) this.shareCurrent();
+      else this.openGiftSheet({});
+    };
+    $('entry-title').onclick = $('entry-quote').onclick = () => {
+      if (this.entryIsGift) this.shareCurrent();
+    };
+    $('btn-edit').onclick = () => this.openGiftSheet(this.generatedGift || {});
+    $('btn-new').onclick = () => this.openGiftSheet({});
+    this.sheet.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape') this.closeSheet();
+    });
     $('entry-sound').addEventListener('click', (e) => { e.stopPropagation(); toggleSound(); });
     $('hud-sound').addEventListener('click', (e) => { e.stopPropagation(); toggleSound(); });
 
     const options = $<HTMLDialogElement>('entry-options');
+    this.root.querySelector<HTMLAnchorElement>('#entry-gift')!.href = (() => {
+      const link = new URL(giftBase());
+      link.searchParams.set('gift', '1');
+      return link.href;
+    })();
     const choices = options.querySelector('nav')!;
     for (const id of Object.keys(languages) as Locale[]) {
       const link = document.createElement('a');
@@ -345,7 +382,10 @@ export class UI {
     reveal();
 
     // entry actions
-    $('btn-start').addEventListener('click', () => this.handleStart(0));
+    $('btn-start').addEventListener('click', () => {
+      if (this.entryIsGift && this.entryGift) void this.handlers.onGiftPreview(this.entryGift);
+      else this.handleStart(0);
+    });
     $('btn-finale').addEventListener('click', () => { options.close(); this.handleStart(legacyToGlobal(T.finale)); });
     $('btn-letter').addEventListener('click', () => { options.close(); this.handleStart(YEAR_DUR); });
     this.chapters = $<HTMLDialogElement>('chapters');
@@ -391,7 +431,7 @@ export class UI {
     });
     input.addEventListener('focus', () => { sug.classList.remove('hidden'); });
     input.addEventListener('blur', () => { window.setTimeout(() => { if (!input.value.trim()) sug.classList.add('hidden'); }, 180); });
-    $('btn-gift-open').addEventListener('click', () => this.openGiftSheet());
+    $('btn-gift-open').addEventListener('click', () => this.openGiftSheet({}));
     $('btn-ai-settings').addEventListener('click', () => this.openAISettings());
     const replay = () => { this.freeShown = false; this.freeui.classList.remove('visible'); this.freeui.hidden = true; this.curMonth = -1; this.handlers.onStart(0); };
     $('hud-replay').addEventListener('click', (e) => { e.stopPropagation(); replay(); });
@@ -446,6 +486,7 @@ export class UI {
   // ==================== entry ====================
   renderEntry(gift: GiftData | null, isGift: boolean) {
     this.entryGift = gift; this.entryIsGift = isGift;
+    this.root.querySelector('#entry-gift')!.lastChild!.textContent = ' ' + (isGift ? tr('分享这场烟花') : tr('送烟花'));
     const $ = <T extends HTMLElement>(id: string) => this.root.querySelector('#' + id) as T;
     const title = $('entry-title'); const over = $('entry-overline'); const sub = $('entry-sub');
     const quote = $('entry-quote'); const from = $('entry-from'); const fin = $('btn-finale'); const cust = $('btn-customize');
@@ -588,7 +629,8 @@ export class UI {
       this.yearHead.hidden = this.yearOutro.hidden = true;
     }
     // captions (legacy clock)
-    const c: CaptionCue | undefined = t < T.free + 0.1 ? CAPTIONS.find((x) => t >= x.start && t < x.end) : undefined;
+    const personal = this.entryIsGift && t >= T.finale;
+    const c: CaptionCue | undefined = !personal && t < T.free + 0.1 ? CAPTIONS.find((x) => t >= x.start && t < x.end) : undefined;
     this.updateCaption(c, t);
     // free UI
     const showFree = t >= T.free;
@@ -817,8 +859,33 @@ export class UI {
   }
 
   // ==================== gift sheet ====================
-  openGiftSheet() {
-    const g = this.handlers.getCurrentGift() || {};
+  get sharing() { return !this.sheet.hidden; }
+
+  private presentGiftSheet() {
+    window.clearTimeout(this.sheetCloseTimer);
+    if (this.sheet.hidden) {
+      this.returnFocus = document.activeElement as HTMLElement | null;
+      for (const sibling of Array.from(this.root.children) as HTMLElement[]) {
+        if (sibling !== this.sheet && sibling !== this.toastEl) sibling.inert = true;
+      }
+    }
+    this.sheet.hidden = false;
+    requestAnimationFrame(() => {
+      this.sheet.classList.add('open');
+      this.sheet.querySelector<HTMLButtonElement>('button[data-close]')?.focus({ preventScroll: true });
+    });
+  }
+
+  shareCurrent() {
+    const gift = this.handlers.getCurrentGift();
+    if (!gift.name && !gift.blessing && !gift.photos?.length) return;
+    this.presentGiftSheet();
+    this.showGift(gift);
+  }
+
+  openGiftSheet(g: GiftData = this.handlers.getCurrentGift()) {
+    this.video.clear();
+    this.root.querySelector('#gift-title')!.textContent = tr('把烟花送给你喜欢的人');
     (this.root.querySelector('#g-name') as HTMLInputElement).value = g.name || '';
     (this.root.querySelector('#g-blessing') as HTMLTextAreaElement).value = g.blessing || '';
     (this.root.querySelector('#g-sender') as HTMLInputElement).value = g.sender || '';
@@ -831,15 +898,20 @@ export class UI {
     this.renderPhotoSlots();
     (this.root.querySelector('#gift-form') as HTMLElement).hidden = false;
     (this.root.querySelector('#gift-result') as HTMLElement).hidden = true;
-    this.sheet.hidden = false;
-    const sheet = this.sheet;
-    requestAnimationFrame(() => sheet.classList.add('open'));
+    this.root.querySelector('#gift-form')!.scrollTop = 0;
+    this.presentGiftSheet();
   }
 
   closeSheet() {
     this.sheet.classList.remove('open');
     window.clearTimeout(this.sheetCloseTimer);
-    this.sheetCloseTimer = window.setTimeout(() => { this.sheet.hidden = true; (document.activeElement as HTMLElement | null)?.blur?.(); }, 380);
+    ++this.photoSession;
+    this.video.clear();
+    this.sheetCloseTimer = window.setTimeout(() => {
+      this.sheet.hidden = true;
+      for (const sibling of Array.from(this.root.children) as HTMLElement[]) sibling.inert = false;
+      this.returnFocus?.focus({ preventScroll: true });
+    }, 380);
   }
 
   private renderPhotoSlots() {
@@ -877,39 +949,55 @@ export class UI {
     btn.disabled = true;
     try {
       const room = this.root.querySelector<HTMLInputElement>('#g-duo')!.checked ? genRoomId(16) : undefined;
-      let photos = [...this.formPhotos];
-      let link = '';
-      let gift: GiftData | null = null;
-      let trimmed = false;
-      for (let attempt = 0; attempt < 4; attempt++) {
-        gift = { v: 1, name: name || undefined, blessing: blessing || undefined, sender: sender || undefined, photos: photos.length ? photos : undefined, room, t: Date.now() };
-        link = buildGiftLink(gift, giftBase());
-        if (link.length <= 26000 || photos.length <= 1) break;
-        photos = photos.slice(0, photos.length - 1);
-        trimmed = true;
+      const gift = sanitizeGift({ name, blessing, sender, photos: [...this.formPhotos], room });
+      if (!gift || !(gift.name || gift.blessing || gift.photos?.length)) {
+        this.toast(tr('至少写下 TA 的名字，或一句祝福'));
+        return;
       }
-      if (link.length > 36000) {
-        // compress as much as possible by dropping photos entirely
-        photos = [];
-        gift = { v: 1, name: name || undefined, blessing: blessing || undefined, sender: sender || undefined, room, t: Date.now() };
-        link = buildGiftLink(gift, giftBase());
-        trimmed = true;
-      }
-      this.generatedGift = gift; this.generatedLink = link;
-      if (trimmed) this.toast(tr('为控制链接长度，已精简部分照片'));
-      (this.root.querySelector('#gift-form') as HTMLElement).hidden = true;
-      (this.root.querySelector('#gift-result') as HTMLElement).hidden = false;
-      (this.root.querySelector('#link-box') as HTMLElement).textContent = link;
-      (this.root.querySelector('#link-meta') as HTMLElement).textContent = `${link.length.toLocaleString(locale)} ${tr('字符')} · ${room ? tr('可同屏放烟花') : tr('单人观看')}${photos.length ? tr(' · 合照已编码') : ''}`;
-      this.renderQR(link);
-      const copyBtn = this.root.querySelector('#btn-copy span') as HTMLElement | null;
-      if (copyBtn) copyBtn.textContent = tr('复制链接');
-      await this.handlers.onGiftSave(gift!);
+      this.showGift(gift);
+      await this.handlers.onGiftSave(gift);
     } catch (e) {
       console.error(e);
       this.toast(tr('生成失败，请再试一次'));
     } finally {
       btn.disabled = false;
+    }
+  }
+
+  private showGift(gift: GiftData) {
+    const $ = (id: string) => document.getElementById(id)!;
+    this.video.clear();
+    this.generatedGift = gift;
+    const link = buildGiftLink(gift, giftBase());
+    const long = link.length > 36000;
+    this.generatedLink = long ? '' : link;
+    $('gift-title').textContent = tr('分享这场烟花');
+    $('gift-form').hidden = true;
+    $('gift-result').hidden = false;
+    $('gift-result').scrollTop = 0;
+    $('btn-preview').querySelector('.result-title')!.textContent = gift.name || tr('这场烟花，送给你');
+    $('result-wish').textContent = [gift.blessing, gift.sender && '— ' + gift.sender].filter(Boolean).join('  ');
+    $('result-note').textContent = long ? tr('带照片的链接太长了。请直接做成视频，或减少照片。')
+      : link.length > 1900 ? tr('照片会让链接变长，聊天软件可能会截断。也可以直接发视频。')
+      : this.entryVisible ? tr('对方打开链接，就能看到这场烟花。') : tr('文字或照片会出现在链接和视频中，请只分享给信任的人。');
+    $('link-actions').hidden = $('link-details').hidden = long;
+    $('link-details').removeAttribute('open');
+    $('link-box').textContent = this.generatedLink;
+    $('link-meta').textContent = `${link.length.toLocaleString(locale)} ${tr('字符')} · ${gift.room ? tr('可同屏放烟花') : tr('单人观看')}${gift.photos?.length ? tr(' · 合照已编码') : ''}`;
+    $('btn-share').hidden = !canNativeShare();
+    $('btn-copy').className = canNativeShare() ? 'btn-ghost' : 'btn-primary';
+    $('btn-copy').querySelector('span')!.textContent = tr('复制链接');
+    this.renderQR(link);
+    $('link-details').querySelector('summary')!.textContent =
+      $('qr-wrap').hidden ? tr('查看链接') : tr('查看链接和二维码');
+    const languagesNav = $('gift-languages');
+    languagesNav.replaceChildren();
+    if (!long) for (const id of Object.keys(languages) as Locale[]) {
+      const a = document.createElement('a');
+      a.href = editionUrl(id, link);
+      a.lang = id; a.textContent = languages[id];
+      if (id === locale) a.setAttribute('aria-current', 'page');
+      languagesNav.append(a);
     }
   }
 
@@ -929,7 +1017,7 @@ export class UI {
       }
       if (!qr) { wrap.hidden = true; return; }
       const n = qr.getModuleCount();
-      const quiet = 2;
+      const quiet = 4;
       const cell = Math.max(2, Math.floor(360 / (n + quiet * 2)));
       const size = cell * (n + quiet * 2);
       const canvas = document.createElement('canvas');
@@ -950,6 +1038,7 @@ export class UI {
   private async copyLink() {
     if (!this.generatedLink) return;
     const ok = await copyText(this.generatedLink);
+    if (!ok) this.root.querySelector('#link-details')!.setAttribute('open', '');
     this.toast(ok ? tr('链接已复制，去发给 TA 吧') : tr('复制失败，请长按链接手动复制'));
     if (ok) {
       const span = this.root.querySelector('#btn-copy span') as HTMLElement | null;
@@ -960,7 +1049,8 @@ export class UI {
   private async shareLink() {
     if (!this.generatedLink) return;
     const g = this.generatedGift;
-    const text = (g?.name ? g.name + (locale === 'en' ? ', ' : '，') : '') + tr('有一场只属于你的跨年烟花，0 点一起看。');
+    const text = (g?.name ? g.name + (locale === 'en' ? ', ' : locale === 'ja' ? '、' : '，') : '') +
+      tr('零点，一起看烟花吗？');
     if (canNativeShare()) {
       const r = await nativeShare({ title: tr('EPOCH 2027 · 专属跨年烟花'), text, url: this.generatedLink });
       if (r === 'shared') return;

@@ -81,6 +81,7 @@ export function buildGiftLink(g: GiftData, base?: string): string {
   const href = base || (location.origin + location.pathname);
   const url = new URL(href);
   url.hash = 'g=' + encodeGift({ ...g, v: 1, t: g.t || Date.now() });
+  url.searchParams.delete('gift');
   url.searchParams.delete('seek');
   url.searchParams.delete('auto');
   url.searchParams.delete('t');
@@ -92,7 +93,8 @@ export async function compressPhoto(file: File | Blob): Promise<string> {
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
   } catch {
-    bitmap = await loadImageElement(URL.createObjectURL(file));
+    const url = URL.createObjectURL(file);
+    try { bitmap = await loadImageElement(url); } finally { URL.revokeObjectURL(url); }
   }
   const w = (bitmap as ImageBitmap).width || (bitmap as HTMLImageElement).naturalWidth;
   const h = (bitmap as ImageBitmap).height || (bitmap as HTMLImageElement).naturalHeight;
@@ -123,12 +125,11 @@ function loadImageElement(url: string): Promise<HTMLImageElement> {
 }
 
 export const BLESSING_IDEAS = [
-  '愿新岁，光向你而来',
-  '去年所有的遗憾，都是今年惊喜的铺垫',
-  '往后的日子，都是崭新的',
-  '愿你眼里有光，心中有海',
+  '零点，一起看烟花吗？',
+  '明年，我们一起去看海吧',
   '新年快乐，我很想你',
-  '愿你所愿，皆如所愿',
+  '明年也想和你吃很多顿饭',
+  '爸妈，新年快乐。很快就回家',
 ] as const;
 
 export const NAME_SUGGESTIONS = ['新年快乐', '万事顺遂', '平安喜乐', '得偿所愿', '岁岁欢愉'];
@@ -161,7 +162,7 @@ export function canNativeShare(): boolean {
   return typeof navigator.share === 'function';
 }
 
-export async function nativeShare(data: { title?: string; text?: string; url?: string }): Promise<'shared' | 'cancelled' | 'failed'> {
+export async function nativeShare(data: ShareData): Promise<'shared' | 'cancelled' | 'failed'> {
   if (!canNativeShare()) return 'failed';
   try {
     await navigator.share(data);

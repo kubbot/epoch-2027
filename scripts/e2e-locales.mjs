@@ -47,10 +47,11 @@ try {
     assert.equal(gift.pathname, new URL(root + path).pathname);
     await page.goto('about:blank'); // A recipient opens this URL in a new document.
     await go(gift.href);
-    assert.match(await text('#entry-title'), /Noa/);
-    await tap('#entry-more');
+    assert.match(await text('#gift-dedication'), /Noa/);
+    assert(await page.locator('#entry').isHidden());
+    await tap('#gift-share');
     const other = id === 'ja' ? 'en' : 'ja';
-    const next = page.locator('.languages a[lang=' + other + ']');
+    const next = page.locator('#gift-languages a[lang=' + other + ']');
     assert.equal(new URL(await next.getAttribute('href')).hash, gift.hash);
     await next.tap();
     await page.waitForFunction(lang => document.documentElement.lang === lang &&

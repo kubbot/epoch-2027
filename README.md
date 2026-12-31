@@ -27,7 +27,13 @@ CUBXXW’s AI narrator, JARVIS, looks back at twelve moments from 2026 and imagi
 
 Watch vertically with sound. Tap the screen to bring back the chapters. Hold the small line under a month to pause and read a second story. Release to keep watching.
 
-Open **⋯ → Give someone a firework**. Add a name and a wish. When the clock turns, their name gathers out of thousands of sparks. Anyone with the link can read the message and see any attached photos. Share it privately. Watching together is optional and uses a public relay.
+[Send fireworks to someone you love](https://epoch-2027.netlify.app/en.html?gift=1). Add a name or a wish, then choose **Preview & share**. Their link opens directly on the harbour, muted. Tap for sound or tap the dedication to share it or start a fresh one.
+
+**Fireworks at midnight, just us?** Enable the shared countdown, send the link and preview your gift. Your friend can opt in. Once both of you accept, a three-second countdown leads into the replay. Both can launch shells in free play. The page does not wait for local midnight.
+
+On supported browsers, **Make a video** renders 12.8 seconds of portrait fireworks with music on your device. Download the MP4 or WebM, or share the file through the system picker. Video works well for photos because some chats cut long links short.
+
+Anyone with the link or file can see the names, message and photos. Share privately. The optional public relay carries anonymous playback status, invitations and launch gestures.
 
 ## Behind the film
 

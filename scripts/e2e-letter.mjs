@@ -57,6 +57,7 @@ try {
     if (duo) await page.check('#g-duo');
     await tap('btn-generate');
     await page.waitForSelector('#gift-result:not([hidden])');
+    await page.locator('#link-details summary').tap();
     const link = await page.innerText('#link-box');
     assert.equal(new URL(link).origin, new URL(base).origin);
     assert(link.includes('#g='));
